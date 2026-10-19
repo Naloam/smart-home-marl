@@ -1,0 +1,14 @@
+# 规则基线评估实验配置
+# 每次实验必须有唯一 experiment_id;结果目录 = experiments/results/<experiment_id>/
+experiment_id: EXP-20261019-001-rule-baseline
+algorithm: rule_based
+policy_version: baseline-rule-v1
+scenario_set_version: v0
+scenarios:
+  - normal_day
+  - sudden_occupancy
+  - hot_afternoon
+seed: 42
+max_steps: 1440
+safety_config: config/safety.yaml
+output_dir: experiments/results
