@@ -1,0 +1,18 @@
+# 安全监督器配置(第一版示例上限,后续按实测功率校准)
+safety:
+  allowed_light_levels: [0, 1, 2, 3]
+  fan_states: [false, true]
+
+  # 遥测数据过期阈值:超过该秒数的观测不得用于自动决策
+  data_max_age_seconds: 120
+
+  # 共享功率约束:两区域设备同时用电上限(示例值,低压演示系统)
+  shared_power_limit_w: 30.0
+
+  # 人工接管:被接管房间的自动动作一律拒绝,直至接管解除
+  manual_override_priority: strict
+
+  # 设备功率表(用于共享功率核算,与 rooms.yaml 保持一致)
+  device_power_w:
+    light: {0: 0.0, 1: 4.0, 2: 8.0, 3: 12.0}
+    fan_on: 5.0

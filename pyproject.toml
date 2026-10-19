@@ -1,0 +1,43 @@
+[project]
+name = "smart-home-marl"
+version = "0.1.0"
+description = "基于多智能体的智能家居系统:两区域安全约束多智能体协同控制研究原型"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "pydantic>=2.9.0",
+    "pyyaml>=6.0.2",
+]
+
+[project.optional-dependencies]
+# 强化学习可选依赖组:初始化阶段不安装,避免下载大型模型
+rl = [
+    "torch>=2.5.0",
+    "numpy>=2.1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0",
+    "httpx>=0.27.0",
+    "ruff>=0.7.0",
+]
+
+[tool.uv]
+# 本仓库为多顶层包布局(simulator/ algorithms/ backend/),不作为单包构建安装;
+# 测试通过 pytest 的 pythonpath 配置导入各包。
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = ["frontend", ".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]

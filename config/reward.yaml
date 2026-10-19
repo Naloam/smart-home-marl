@@ -1,0 +1,11 @@
+# 奖励函数权重(每步、每区域)
+# reward = -w_energy * (power_w / 10)
+#          - w_comfort * comfort_violation
+#          - w_switch * device_switches
+reward:
+  weights:
+    energy: 1.0
+    comfort: 5.0
+    switch: 0.5
+  # 舒适度违约定义:有人时温度超出 [temperature_min_c, temperature_max_c]
+  # 记 1 次违约;照度不足单独统计为 illuminance_deficit,不进入奖励。

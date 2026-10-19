@@ -1,0 +1,55 @@
+# 两区域房间与设备定义(第一版)
+# 单位:温度 °C,湿度 %RH,照度 lux,功率 W
+
+rooms:
+  living_room:
+    display_name: 客厅
+    area_m2: 20.0
+    sensors: [temperature_humidity, illuminance, occupancy]
+    devices:
+      light:
+        type: low_voltage_led
+        levels: [0, 1, 2, 3]
+        power_w: {0: 0.0, 1: 4.0, 2: 8.0, 3: 12.0}
+      fan:
+        type: low_voltage_fan
+        states: [off, on]
+        power_w: {off: 0.0, on: 5.0}
+    comfort:
+      temperature_min_c: 20.0
+      temperature_max_c: 28.0
+      target_illuminance_lux: 300.0
+
+  bedroom:
+    display_name: 卧室
+    area_m2: 12.0
+    sensors: [temperature_humidity, illuminance, occupancy]
+    devices:
+      light:
+        type: low_voltage_led
+        levels: [0, 1, 2, 3]
+        power_w: {0: 0.0, 1: 4.0, 2: 8.0, 3: 12.0}
+      fan:
+        type: low_voltage_fan
+        states: [off, on]
+        power_w: {off: 0.0, on: 5.0}
+    comfort:
+      temperature_min_c: 20.0
+      temperature_max_c: 28.0
+      target_illuminance_lux: 200.0
+
+# 简化热模型参数(教学级假设,不声称精确模拟真实建筑热过程)
+thermal_model:
+  dt_seconds: 60
+  wall_exchange_rate_per_hour: {living_room: 0.03, bedroom: 0.04}
+  thermal_capacity_wh_per_k: {living_room: 60.0, bedroom: 35.0}
+  occupant_heat_w: 90.0
+  fan_heat_fraction: 0.8
+  outdoor_temperature_default_c: 26.0
+  outdoor_humidity_default_pct: 60.0
+
+# 照度模型假设
+illuminance_model:
+  light_contribution_lux_per_level: 120.0
+  measurement_noise_lux: 5.0
+  max_lux: 1000.0
