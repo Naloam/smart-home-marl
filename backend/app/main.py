@@ -1,0 +1,30 @@
+"""FastAPI 应用入口。
+
+启动::
+
+    uv run uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
+
+按设计,启动时**不**连接 MQTT Broker、不要求硬件在线;真实接入必须
+显式配置(见 backend/app/config.py 与 .env.example)。
+"""
+
+from __future__ import annotations
+
+from fastapi import FastAPI
+
+from backend.app import APP_VERSION
+from backend.app.api.routes import api_router, health_router
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(
+        title="smart-home-marl backend",
+        version=APP_VERSION,
+        description="两区域智能家居多智能体控制研究原型后端(当前为 Mock 模式)",
+    )
+    app.include_router(health_router)
+    app.include_router(api_router)
+    return app
+
+
+app = create_app()
