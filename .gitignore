@@ -1,0 +1,55 @@
+# ---- 密钥与环境 ----
+.env
+.env.*
+!.env.example
+
+# ---- Python ----
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# ---- 前端 ----
+node_modules/
+frontend/dist/
+frontend/node_modules/
+*.local
+
+# ---- 硬件/固件 ----
+.pio/
+.pioenvs/
+firmware/**/build/
+firmware/**/sdkconfig.old
+
+# ---- 模型权重与实验大文件 ----
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.bin
+experiments/results/*
+!experiments/results/README.md
+
+# ---- 私人原始数据 ----
+data/raw/
+data/private/
+*.db
+*.sqlite3
+
+# ---- 日志与临时文件 ----
+logs/
+*.log
+tmp/
+.DS_Store
+Thumbs.db
+
+# ---- 本地私有工作文档(不进入仓库,但保留 docs 目录其他内容) ----
+docs/AGENT_BOOTSTRAP_PROMPT.md
