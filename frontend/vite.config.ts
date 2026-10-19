@@ -12,6 +12,7 @@ export default defineConfig({
     },
   },
   server: {
+    host: true, // 同时监听 IPv4/IPv6 回环,避免 localhost 只解析到 ::1 时 127.0.0.1 打不开
     port: 5173,
     proxy: {
       '/api': {
