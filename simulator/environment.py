@@ -17,17 +17,18 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import yaml
 
 from simulator.scenarios import Scenario, get_scenario
 from simulator.state import (
+    ROOM_IDS,
     DeviceAction,
     InvalidActionError,
-    ROOM_IDS,
     RoomObservation,
     RoomSimState,
 )
@@ -184,7 +185,8 @@ class SmartHomeEnv:
             # 初始状态叠加微小扰动:不同 seed 有差异,相同 seed 一致
             state = RoomSimState(
                 temperature_c=float(init["temperature_c"]) + self._rng.gauss(0, 0.05),
-                relative_humidity_pct=float(init["relative_humidity_pct"]) + self._rng.gauss(0, 0.1),
+                relative_humidity_pct=float(init["relative_humidity_pct"])
+                + self._rng.gauss(0, 0.1),
                 light_level=int(init.get("light_level", 0)),
                 fan_on=bool(init.get("fan_on", False)),
             )
@@ -253,7 +255,9 @@ class SmartHomeEnv:
             state.relative_humidity_pct = min(100.0, max(0.0, state.relative_humidity_pct))
 
             # --- 照度:环境光 + 灯光贡献 + 测量噪声 ---
-            state.illuminance_lux = self._compose_illuminance(room_id, state, noise=True, ambient=ambient_lux)
+            state.illuminance_lux = self._compose_illuminance(
+                room_id, state, noise=True, ambient=ambient_lux
+            )
 
             # --- 指标与奖励 ---
             metrics.energy_wh += power_w * dt_h

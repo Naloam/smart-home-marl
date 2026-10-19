@@ -7,8 +7,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 
 LIGHT_LEVELS = (0, 1, 2, 3)
 ROOM_IDS = ("living_room", "bedroom")

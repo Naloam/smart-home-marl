@@ -16,13 +16,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
 
 import yaml
 
-from simulator.state import DeviceAction, InvalidActionError, ROOM_IDS
+from simulator.state import ROOM_IDS, DeviceAction, InvalidActionError
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SAFETY_CONFIG = REPO_ROOT / "config" / "safety.yaml"
@@ -154,7 +154,11 @@ class SafetySupervisor:
                 f"{self.config.data_max_age_seconds:.0f}s,禁止依赖过期状态自动动作",
                 power_w=self.power_of(action),
             )
-        if isinstance(action.light_level, bool) or action.light_level not in self.config.allowed_light_levels:
+        light_valid = (
+            not isinstance(action.light_level, bool)
+            and action.light_level in self.config.allowed_light_levels
+        )
+        if not light_valid:
             return SafetyDecision(
                 room_id=room_id,
                 approved=False,

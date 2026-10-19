@@ -41,3 +41,9 @@ exclude = ["frontend", ".venv"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI 依赖注入的官方惯用法
+"backend/app/api/*" = ["B008"]
+# 实验脚本允许在文件头把仓库根加入 sys.path 后再导入项目包
+"experiments/*" = ["E402"]

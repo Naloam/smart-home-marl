@@ -25,7 +25,8 @@ def main() -> int:
     print(
         f"算法 {args.algo} 尚未实现(阶段 G2 任务):没有训练循环、没有 Q 表/混合网络。\n"
         "当前唯一可运行的实验路线是规则基线:\n"
-        "    uv run python experiments/evaluate.py --config experiments/configs/rule_baseline.yaml\n"
+        "    uv run python experiments/evaluate.py"
+        " --config experiments/configs/rule_baseline.yaml\n"
         "实现前请先阅读 docs/experiment_protocol.md 与 algorithms/interfaces.py。",
         file=sys.stderr,
     )

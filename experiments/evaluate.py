@@ -146,14 +146,15 @@ def main() -> int:
         "run_mode": "simulator",
         "python_version": platform.python_version(),
         "platform": platform.platform(),
-        "run_at_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "run_at_utc": dt.datetime.now(dt.UTC).isoformat(),
         "safety_config": str(config.get("safety_config")),
     }
     (output_dir / "metadata.json").write_text(
         json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    metrics_payload = {"experiment_id": run_id, "scenarios": all_metrics}
     (output_dir / "metrics.json").write_text(
-        json.dumps({"experiment_id": run_id, "scenarios": all_metrics}, ensure_ascii=False, indent=2),
+        json.dumps(metrics_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     shutil.copyfile(config_path, output_dir / "config.yaml")

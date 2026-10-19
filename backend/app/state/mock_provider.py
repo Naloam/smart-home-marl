@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from backend.app.schemas.status import RoomStatusResponse, SystemStatusResponse
 
@@ -33,7 +33,7 @@ _MOCK_ROOMS = [
 
 
 def build_mock_status() -> SystemStatusResponse:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     rooms = [room.model_copy(update={"last_updated": now}) for room in _MOCK_ROOMS]
     return SystemStatusResponse(
         system_mode="automatic",

@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from algorithms.interfaces import ActionWithReason, Policy
-from simulator.state import DeviceAction, LIGHT_LEVELS, RoomObservation
+from simulator.state import LIGHT_LEVELS, DeviceAction, RoomObservation
 
 
 @dataclass(frozen=True)
