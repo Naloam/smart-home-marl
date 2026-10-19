@@ -13,8 +13,8 @@ rooms:
         power_w: {0: 0.0, 1: 4.0, 2: 8.0, 3: 12.0}
       fan:
         type: low_voltage_fan
-        states: [off, on]
-        power_w: {off: 0.0, on: 5.0}
+        states: ["off", "on"]
+        power_w: {"off": 0.0, "on": 5.0}
     comfort:
       temperature_min_c: 20.0
       temperature_max_c: 28.0
@@ -31,8 +31,8 @@ rooms:
         power_w: {0: 0.0, 1: 4.0, 2: 8.0, 3: 12.0}
       fan:
         type: low_voltage_fan
-        states: [off, on]
-        power_w: {off: 0.0, on: 5.0}
+        states: ["off", "on"]
+        power_w: {"off": 0.0, "on": 5.0}
     comfort:
       temperature_min_c: 20.0
       temperature_max_c: 28.0
