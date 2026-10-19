@@ -1,0 +1,15 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: smarthome-mosquitto
+    restart: unless-stopped
+    ports:
+      # 仅绑定回环地址,禁止暴露到局域网/公网
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-h", "127.0.0.1", "-t", "home/v1/system/heartbeat", "-C", "1", "-W", "5"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
