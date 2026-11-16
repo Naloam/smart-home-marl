@@ -9,6 +9,9 @@ def client() -> TestClient:
     return TestClient(app)
 
 
+
+
+
 class TestHealth:
     def test_health_returns_ok_and_version(self) -> None:
         response = client().get("/health")
