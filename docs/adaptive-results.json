@@ -1,0 +1,110 @@
+[
+  {
+    "rooms": 1,
+    "policy": "rule",
+    "samples": 100,
+    "mean_w": 2.83,
+    "mean_deficit": 0.2055,
+    "mean_utility": -0.5103,
+    "p95_ms": 0.032
+  },
+  {
+    "rooms": 1,
+    "policy": "vdn",
+    "samples": 100,
+    "mean_w": 2.89,
+    "mean_deficit": 0.207,
+    "mean_utility": -0.5117,
+    "p95_ms": 0.533
+  },
+  {
+    "rooms": 2,
+    "policy": "rule",
+    "samples": 100,
+    "mean_w": 7.53,
+    "mean_deficit": 0.1415,
+    "mean_utility": -0.3391,
+    "p95_ms": 0.066
+  },
+  {
+    "rooms": 2,
+    "policy": "vdn",
+    "samples": 100,
+    "mean_w": 7.8,
+    "mean_deficit": 0.1418,
+    "mean_utility": -0.3396,
+    "p95_ms": 1.012
+  },
+  {
+    "rooms": 4,
+    "policy": "rule",
+    "samples": 100,
+    "mean_w": 18.17,
+    "mean_deficit": 0.0999,
+    "mean_utility": -0.268,
+    "p95_ms": 0.145
+  },
+  {
+    "rooms": 4,
+    "policy": "vdn",
+    "samples": 100,
+    "mean_w": 19.4,
+    "mean_deficit": 0.1001,
+    "mean_utility": -0.2691,
+    "p95_ms": 2.092
+  },
+  {
+    "rooms": 6,
+    "policy": "rule",
+    "samples": 100,
+    "mean_w": 27.07,
+    "mean_deficit": 0.0704,
+    "mean_utility": -0.1532,
+    "p95_ms": 0.199
+  },
+  {
+    "rooms": 6,
+    "policy": "vdn",
+    "samples": 100,
+    "mean_w": 29.57,
+    "mean_deficit": 0.0706,
+    "mean_utility": -0.1546,
+    "p95_ms": 2.555
+  },
+  {
+    "rooms": 8,
+    "policy": "rule",
+    "samples": 100,
+    "mean_w": 37.57,
+    "mean_deficit": 0.0653,
+    "mean_utility": -0.166,
+    "p95_ms": 0.274
+  },
+  {
+    "rooms": 8,
+    "policy": "vdn",
+    "samples": 100,
+    "mean_w": 40.51,
+    "mean_deficit": 0.0659,
+    "mean_utility": -0.1676,
+    "p95_ms": 3.313
+  },
+  {
+    "rooms": 12,
+    "policy": "rule",
+    "samples": 100,
+    "mean_w": 56.69,
+    "mean_deficit": 0.0609,
+    "mean_utility": -0.1436,
+    "p95_ms": 0.516
+  },
+  {
+    "rooms": 12,
+    "policy": "vdn",
+    "samples": 100,
+    "mean_w": 62.07,
+    "mean_deficit": 0.0613,
+    "mean_utility": -0.1453,
+    "p95_ms": 4.794
+  }
+]
