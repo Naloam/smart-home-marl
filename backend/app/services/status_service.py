@@ -1,8 +1,4 @@
-"""状态服务:当前唯一实现是 Mock 提供者。
-
-`data_source == "device"` 的真实接入是 G3 任务;在此之前请求 device 模式
-会显式报 501,而不是悄悄退回 Mock(不得把模拟数据伪装成真实硬件数据)。
-"""
+"""Mock 状态与未启用 MQTT 的设备模式。"""
 
 from __future__ import annotations
 
@@ -21,6 +17,6 @@ class StatusService:
         if self._settings.data_source == "device":
             raise HTTPException(
                 status_code=501,
-                detail="真实设备接入尚未实现(阶段 G3);请使用 SMARTHOME_DATA_SOURCE=mock",
+                detail="设备模式还需启用 SMARTHOME_MQTT_ENABLED",
             )
         return build_mock_status()

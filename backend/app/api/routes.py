@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from backend.app import APP_VERSION
@@ -12,6 +12,7 @@ from backend.app.schemas.status import (
     HealthResponse,
     SystemStatusResponse,
 )
+from backend.app.services.execution import Command
 from backend.app.services.history import recent
 from backend.app.services.status_service import StatusService
 
@@ -38,8 +39,21 @@ def health(settings: Settings = Depends(get_settings)) -> HealthResponse:
 
 
 @api_router.get("/status", response_model=SystemStatusResponse)
-def system_status(service: StatusService = Depends(_status_service)) -> SystemStatusResponse:
+def system_status(
+    request: Request, service: StatusService = Depends(_status_service)
+) -> SystemStatusResponse:
+    gateway = getattr(request.app.state, "gateway", None)
+    if gateway:
+        return gateway.status()
     return service.get_system_status()
+
+
+@api_router.post("/commands")
+def command(request: Request, cmd: Command):
+    gateway = getattr(request.app.state, "gateway", None)
+    if not gateway:
+        raise HTTPException(503, "未启用硬件控制")
+    return gateway.execute(cmd)
 
 
 @api_router.get("/events", response_model=EventsResponse)
