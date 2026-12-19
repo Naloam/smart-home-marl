@@ -39,7 +39,7 @@ def preview(home: Home, request: Request, step: bool = False):
                 measured[r.id] = row.get("measured_power_w")
     try:
         active = plan(home, devices)
-        other = "rule" if home.policy == "vdn" else "vdn"
+        other = "vdn" if home.policy == "rule" else "rule"
         baseline = plan(home.model_copy(update={"policy": other}), devices)
         comparison = {
             "policy": other,
@@ -50,6 +50,9 @@ def preview(home: Home, request: Request, step: bool = False):
                 if a["action"] != b["action"]
             ],
         }
+        # Feed back the action actually allocated, never the unconstrained request.
+        for room, row in zip(home.rooms, active["results"], strict=True):
+            room.previous = None if room.node else row["action"]
         return dict(home=home, measured=measured, comparison=comparison, **active)
     except OverBudget as exc:
         raise HTTPException(409, str(exc)) from exc

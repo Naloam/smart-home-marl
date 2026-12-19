@@ -18,6 +18,23 @@ import {
   ChevronRight,
 } from 'lucide-vue-next'
 import RoomDrawing from './RoomDrawing.vue'
+import Family, { type Member } from './Family.vue'
+import { House, DoorOpen, BookOpen, Film, Moon, LogOut } from 'lucide-vue-next'
+const scenes = [
+  ['日常', House, '沿用各房间的占用和设备设置'],
+  ['回家', DoorOpen, '客厅有人，自动补光与通风'],
+  ['阅读', BookOpen, '书房优先，照度基准至少 450 lx'],
+  ['观影', Film, '客厅照度基准降至 60 lx'],
+  ['睡眠', Moon, '卧室保留通风，自动照明关闭'],
+  ['离家', LogOut, '关闭所有自动控制的设备'],
+] as const
+const policies: Record<string, string> = {
+  rule: '共享规则',
+  vdn: '共享价值网络',
+  temporal: '长期回报策略',
+}
+const family = ref<InstanceType<typeof Family>>()
+const editingMembers = ref(false)
 type Action = { level: number; fan: boolean }
 type Room = {
   id: string
@@ -34,8 +51,12 @@ type Room = {
   temp: number
   manual: Action | null
   node: string | null
+  member: string | null
+  previous: Action | null
 }
 type Home = {
+  scene: string
+  members: Member[]
   budget: number
   rooms: Room[]
   policy: string
@@ -43,6 +64,11 @@ type Home = {
   daylight: boolean
 }
 type Result = {
+  explanation: string
+  occupied: boolean
+  target: number
+  threshold: number
+  priority: number
   id: string
   reason: string
   requested: Action
@@ -94,7 +120,21 @@ const editor = ref<HTMLDialogElement>(),
   panel = ref<HTMLElement>()
 const key = 'qiheng-v2',
   history = ref<Record<string, number[]>>({})
-const samples = computed(() => history.value[selected.value] || [])
+const sampleKey = computed(() =>
+  current.value?.member
+    ? selected.value + ':' + current.value.member
+    : selected.value,
+)
+const samples = computed(() => history.value[sampleKey.value] || [])
+const person = computed(() =>
+  home.value?.members.find((m) => m.id === current.value?.member),
+)
+const adjusted = computed(() =>
+  Math.max(
+    -150,
+    Math.min(150, suggestion.value - (current.value?.target || 0)),
+  ),
+)
 const suggestion = computed(() =>
   Math.max(
     30,
@@ -108,6 +148,10 @@ const suggestion = computed(() =>
 )
 let timer: number
 let disposed = false
+const meter = ref({ minutes: 0, active: 0, other: 0 })
+function resetMeter() {
+  meter.value = { minutes: 0, active: 0, other: 0 }
+}
 const copy = <T,>(x: T): T => JSON.parse(JSON.stringify(x))
 function persist() {
   try {
@@ -145,6 +189,16 @@ async function run(next: Home, step = false) {
           : '请检查数值范围、房间名称或实物映射是否重复',
       )
     const p: Plan = data
+    if (
+      p.home.policy !== home.value?.policy ||
+      p.home.rooms.some((r) => r.node)
+    )
+      resetMeter()
+    else if (step) {
+      meter.value.minutes++
+      meter.value.active += p.load / 60
+      meter.value.other += p.comparison.load / 60
+    }
     plan.value = p
     home.value = p.home
     if (!current.value) selected.value = p.home.rooms[0].id
@@ -188,6 +242,7 @@ onMounted(() => {
       home.value &&
       !document.hidden &&
       !busy.value &&
+      !editingMembers.value &&
       !editor.value?.open &&
       !choose.value?.open
     )
@@ -199,7 +254,13 @@ onUnmounted(() => {
   clearInterval(timer)
 })
 async function reset(size: string) {
-  if (await run(catalog.value!.templates[size])) {
+  if (
+    await run({
+      ...catalog.value!.templates[size],
+      members: home.value?.members || [],
+    })
+  ) {
+    resetMeter()
     history.value = {}
     selected.value = home.value!.rooms[0].id
     persist()
@@ -211,6 +272,45 @@ async function reset(size: string) {
 function nextMinute() {
   playing.value = false
   if (home.value) run(home.value, true)
+}
+async function saveMembers(members: Member[]) {
+  const h = home.value!
+  const ids = new Set(members.map((m) => m.id))
+  const rooms = h.rooms.map((r) =>
+    r.member && !ids.has(r.member) ? { ...r, member: null } : r,
+  )
+  if (await run({ ...h, rooms, members })) {
+    for (const k in history.value)
+      if (k.includes(':') && !ids.has(k.split(':')[1])) delete history.value[k]
+    persist()
+    family.value?.close()
+  }
+}
+function assign(id: string) {
+  const h = home.value!
+  const rooms = h.rooms.map((r) =>
+    r.id === selected.value
+      ? { ...r, member: id || null, occupied: id ? true : r.occupied }
+      : id && r.member === id
+        ? { ...r, member: null }
+        : r,
+  )
+  change({ rooms })
+}
+function accept() {
+  if (!person.value) {
+    update({ target: suggestion.value, manual: null })
+    return
+  }
+  const h = home.value!
+  change({
+    members: h.members.map((p) =>
+      p.id === person.value!.id ? { ...p, lux_bias: adjusted.value } : p,
+    ),
+    rooms: h.rooms.map((r) =>
+      r.id === selected.value ? { ...r, manual: null } : r,
+    ),
+  })
 }
 function change(part: Partial<Home>) {
   if (home.value) run({ ...home.value, ...part })
@@ -251,7 +351,10 @@ function edit(add = false) {
 }
 async function save() {
   const d = copy(draft.value!)
-  if (d.node) d.manual = null
+  if (d.node) {
+    d.manual = null
+    d.member = null
+  }
   if (d.manual) {
     if (!d.light_w) d.manual.level = 0
     if (!d.fan_w) d.manual.fan = false
@@ -269,15 +372,15 @@ async function save() {
         old.light_w !== d.light_w ||
         d.node)
     )
-      clearSamples()
+      clearRoom(d.id)
     if (
       d.manual &&
       d.light_w &&
       !d.node &&
       (adding.value || !old.manual || old.manual.level !== d.manual.level)
     ) {
-      history.value[d.id] = [
-        ...(history.value[d.id] || []),
+      history.value[sampleKey.value] = [
+        ...samples.value,
         result.value!.lux,
       ].slice(-10)
       persist()
@@ -286,7 +389,12 @@ async function save() {
   }
 }
 function clearSamples() {
-  delete history.value[selected.value]
+  delete history.value[sampleKey.value]
+  persist()
+}
+function clearRoom(id: string) {
+  for (const k in history.value)
+    if (k === id || k.startsWith(id + ':')) delete history.value[k]
   persist()
 }
 async function remove() {
@@ -298,8 +406,7 @@ async function remove() {
       rooms: home.value!.rooms.filter((r) => r.id !== id),
     }))
   ) {
-    delete history.value[id]
-    persist()
+    clearRoom(id)
     editor.value?.close()
   }
 }
@@ -310,7 +417,8 @@ function download() {
       [
         JSON.stringify(
           {
-            version: 2,
+            version: '2.1',
+            simulationTotals: meter.value,
             mode: fixed.value ? 'hybrid-preview' : 'simulation',
             ...plan.value,
           },
@@ -341,7 +449,7 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
           <h1>全屋协同调度</h1>
           <small
             >{{ count }} 个区域　/　{{
-              home.rooms.filter((r) => r.occupied).length
+              plan.results.filter((r) => r.occupied).length
             }}
             区有人　/　{{
               fixed ? '实物只读 · 不下发命令' : '本地自动决策 · 模拟时钟'
@@ -358,14 +466,42 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
             "
           >
             <option value="rule">共享规则</option>
+            <option value="temporal">长期回报策略</option>
             <option value="vdn">共享价值网络 · 实验</option>
           </select>
+          <Family
+            ref="family"
+            :members="home.members"
+            :busy="busy"
+            :error="error"
+            @opened="editingMembers = $event"
+            @save="saveMembers"
+          />
           <button @click="choose?.showModal()"><Waypoints />切换户型</button>
           <button class="primary" :disabled="count >= 12" @click="edit(true)">
             <Plus />新增房间
           </button>
         </div>
       </div>
+      <div class="scene-strip">
+        <button
+          v-for="[label, icon] in scenes"
+          :key="label"
+          :aria-pressed="home.scene === label"
+          :disabled="busy"
+          @click="change({ scene: label })"
+        >
+          <component :is="icon" />{{ label }}
+        </button>
+        <small>{{ scenes.find((s) => s[0] === home!.scene)?.[2] }}</small>
+      </div>
+      <p v-if="home.scene !== '日常'" class="scene-note">
+        场景临时改变模拟占用，返回日常即可还原。{{
+          home.rooms.some((r) => r.manual || r.node)
+            ? '手动与实物设备维持原状态。'
+            : ''
+        }}目标房间缺失时使用首个自动区域。
+      </p>
       <div class="layout">
         <section class="panel floor">
           <div class="between">
@@ -400,7 +536,7 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
               <RoomDrawing class="drawing" :kind="r.kind" />
               <span class="between"
                 ><b>{{ r.name }}</b
-                ><Users v-if="r.occupied"
+                ><Users v-if="plan.results[i].occupied"
               /></span>
               <span class="reading"
                 >{{ r.temp.toFixed(1) }}° ·
@@ -449,7 +585,7 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
           </div>
           <p>
             {{ current.kind }} · {{ current.area }} ㎡ · 优先级
-            {{ current.priority }} ·
+            {{ result.priority }} ·
             {{ current.node ? '实物镜像' : '仿真节点' }}
           </p>
           <div class="measure">
@@ -466,10 +602,28 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
           >
           <template v-else>
             <label class="between"
+              >房间偏好<select
+                aria-label="房间偏好"
+                :value="current.member || ''"
+                :disabled="busy"
+                @change="assign(($event.target as HTMLSelectElement).value)"
+              >
+                <option value="">默认设置</option>
+                <option v-for="m in home.members" :key="m.id" :value="m.id">
+                  {{ m.name }}
+                </option>
+              </select></label
+            >
+            <small v-if="person"
+              >照度调整 {{ person.lux_bias }} lx · 阈值调整
+              {{ person.heat_bias }} °C（有人且自动时生效）</small
+            >
+            <label class="between"
               ><span>有人活动</span
               ><input
                 type="checkbox"
-                :checked="current.occupied"
+                :checked="result.occupied"
+                :disabled="home.scene !== '日常' || busy"
                 @change="update({ occupied: !current.occupied })"
             /></label>
             <label class="between"
@@ -502,8 +656,14 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
               >
             </div>
             <p>
-              目标 {{ current.target }} lx · 通风阈值 {{ current.threshold }}°C
+              {{
+                home.scene === '睡眠' && !current.node && !current.manual
+                  ? '自动照明关闭'
+                  : '目标 ' + result.target + ' lx'
+              }}
+              · 通风阈值 {{ result.threshold }}°C
             </p>
+            <p class="explain">{{ result.explanation }}</p>
             <div v-if="current.light_w" class="between">
               <span><Lightbulb />照明</span>申请 {{ result.requested.level }} 档
               → {{ result.action.level }} 档
@@ -520,17 +680,17 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
           </div>
           <template v-if="samples.length"
             ><p>
-              最近 {{ samples.length }} 次手动调光记录{{
+              {{ person?.name || '默认设置' }} · 最近
+              {{ samples.length }} 次手动调光记录{{
                 samples.length >= 3
-                  ? '，建议目标 ' + suggestion + ' lx'
+                  ? person
+                    ? '，建议个人照度调整 ' + adjusted + ' lx（所有房间）'
+                    : '，建议目标 ' + suggestion + ' lx'
                   : '，满 3 次生成建议'
               }}
             </p>
             <div class="row">
-              <button
-                v-if="samples.length >= 3"
-                @click="update({ target: suggestion, manual: null })"
-              >
+              <button v-if="samples.length >= 3" @click="accept">
                 采纳并恢复自动</button
               ><button @click="clearSamples">清除记录</button>
             </div></template
@@ -538,10 +698,8 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
           <div class="compare">
             <h2>同一时刻对照</h2>
             <p>
-              {{ home.policy === 'rule' ? '共享规则' : '共享价值网络' }}
-              {{ plan.load }} W　·　{{
-                home.policy === 'rule' ? '共享价值网络' : '共享规则'
-              }}
+              {{ policies[home.policy] }}
+              {{ plan.load }} W　·　{{ policies[plan.comparison.policy] }}
               {{ plan.comparison.load }} W
             </p>
             <small v-if="plan.comparison.changed.length"
@@ -553,6 +711,33 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
               }}。</small
             >
             <small v-else>两种策略在当前预算下的执行方案相同。</small>
+            <div v-if="!fixed" class="totals">
+              <div class="between">
+                <small>累计 {{ meter.minutes }} 个模拟分钟</small
+                ><button
+                  class="link"
+                  :disabled="!meter.minutes"
+                  @click="resetMeter"
+                >
+                  清零
+                </button>
+              </div>
+              <div
+                v-for="(v, k) in { active: meter.active, other: meter.other }"
+                :key="k"
+                class="between"
+              >
+                <span>{{
+                  policies[
+                    k === 'active' ? home.policy : plan.comparison.policy
+                  ]
+                }}</span>
+                <b>{{ v.toFixed(2) }} Wh</b>
+              </div>
+              <small
+                >同一组输入。仅推进时计入，切换策略或重载页面后清零。</small
+              >
+            </div>
           </div>
         </section>
         <section class="panel energy">
@@ -604,8 +789,8 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
         </section>
       </div>
       <footer>
-        栖衡 2.0　/　{{
-          home.policy === 'rule' ? '可解释规则' : '单步价值分解模型'
+        栖衡 2.1　/　{{
+          home.policy === 'vdn' ? '单步价值分解模型' : policies[home.policy]
         }}
         · 功率为配置估算 · 户型保存在当前浏览器
       </footer>
@@ -745,6 +930,70 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
   </main>
 </template>
 <style scoped>
+.totals {
+  border-top: 1px solid var(--border);
+  margin-top: 14px;
+  padding-top: 8px;
+  font-size: 13px;
+}
+.totals .between {
+  margin-bottom: 6px;
+}
+.totals .link {
+  padding: 2px;
+  font-size: 12px;
+}
+.totals b {
+  color: var(--mint);
+}
+.scene-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 9px;
+  background: #101e2c;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+.scene-strip button {
+  background: transparent;
+  border: 1px solid transparent;
+  color: #adc1d4;
+  padding: 7px 15px;
+}
+.scene-strip button[aria-pressed='true'] {
+  color: var(--mint);
+  background: #163635;
+  border-color: #2c655b;
+}
+.scene-strip small {
+  margin-left: auto;
+  padding: 0 9px;
+}
+.scene-note {
+  margin-top: -6px;
+}
+.outcome .explain {
+  line-height: 1.7;
+  color: #c6d7e8;
+  overflow-wrap: anywhere;
+}
+.editor select {
+  max-width: 60%;
+  padding: 6px 10px;
+}
+@media (max-width: 760px) {
+  .scene-strip button {
+    flex: 1 1 26%;
+    padding: 5px 7px;
+  }
+  .scene-strip small {
+    margin: 4px auto;
+  }
+}
+
 .compare {
   border-top: 1px solid var(--border);
   padding-top: 20px;
@@ -776,6 +1025,7 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(340px, 30%);
+  grid-template-rows: max-content auto;
   gap: 16px;
   align-items: start;
 }

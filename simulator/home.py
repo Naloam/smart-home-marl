@@ -14,6 +14,13 @@ class Action(Strict):
     fan: bool
 
 
+class Member(Strict):
+    id: str = Field(pattern=r"^m_[a-z0-9]{1,24}$")
+    name: str = Field(min_length=1, max_length=12)
+    lux_bias: int = Field(ge=-150, le=150)
+    heat_bias: int = Field(ge=-5, le=5)
+
+
 class Room(Strict):
     id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
     name: str = Field(min_length=1, max_length=16)
@@ -29,6 +36,8 @@ class Room(Strict):
     temp: float = Field(ge=-40, le=85)
     manual: Action | None = None
     node: Literal["living_room", "bedroom"] | None = None
+    member: str | None = None
+    previous: Action | None = None
 
     @model_validator(mode="after")
     def compatible(self) -> Self:
@@ -55,12 +64,22 @@ class Room(Strict):
 class Home(Strict):
     rooms: list[Room] = Field(min_length=1, max_length=12)
     budget: int = Field(ge=1, le=600)
-    policy: Literal["rule", "vdn"] = "rule"
+    policy: Literal["rule", "vdn", "temporal"] = "rule"
+    scene: Literal["日常", "回家", "阅读", "观影", "睡眠", "离家"] = "日常"
+    members: list[Member] = Field(default_factory=list, max_length=8)
     minute: int = Field(ge=0, lt=1440, default=1080)
     daylight: bool = False
 
     @model_validator(mode="after")
     def unique(self) -> Self:
+        ids = {p.id for p in self.members}
+        if len(ids) != len(self.members) or len({p.name for p in self.members}) != len(ids):
+            raise ValueError("成员名称和标识必须唯一")
+        if any(r.member is not None and r.member not in ids for r in self.rooms):
+            raise ValueError("成员不存在")
+        assigned = [r.member for r in self.rooms if r.member]
+        if len(assigned) != len(set(assigned)):
+            raise ValueError("同一位成员只能在一个房间")
         for field in ("id", "name", "node"):
             values = [v for r in self.rooms if (v := getattr(r, field)) is not None]
             if len(set(values)) != len(values):
