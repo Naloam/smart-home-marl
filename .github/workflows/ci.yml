@@ -59,4 +59,6 @@ jobs:
           python-version: "3.11"
       - run: uv sync --frozen --extra rl
       - run: uv run --extra rl pytest -q
-      - run: uv run --extra rl python experiments/train.py --algo qmix --episodes 2
+      - run: uv run --extra rl python experiments/train.py --algo qmix --episodes 2 --out experiments/results/qmix
+      - run: uv run --extra rl python experiments/train.py --algo independent_q --episodes 2 --out experiments/results/independent_q
+      - run: uv run --extra rl --with amqtt==0.12.2 python experiments/bench.py

@@ -35,4 +35,10 @@ uv run --no-sync python experiments/evaluate.py --all
 - 控制台支持 22 个场景、不同功率预算、照度偏好、限时人工接管、故障注入、单步和多倍速。现场对比重新运行整场，临时接管不计入该对比。
 - 事件和偏好写入本机 demo.sqlite3。重启后仍保留。后端为单进程演示设计，最多保留最近 32 个仿真会话。
 - 开发时分别启动 `uv run --no-sync uvicorn backend.app.main:app --host 127.0.0.1 --port 8000` 和 `npm --prefix frontend run dev`。开发模式不会自动刷新已构建的 dist。
-- 固件、硬件模式和 MQTT 联调参见 [房间节点说明](firmware/room_node/README.md)。仅供低压实验，未接入市电。未实测能耗与网络指标。仓库无对外授权，许可证由负责人确定。
+- 固件、硬件模式和 MQTT 联调参见 [房间节点说明](firmware/room_node/README.md)。仅供低压实验，未接入市电。未实测能耗与网络指标。负责人已确认本阶段保持私有，不添加开源许可证，见 ADR 0003。
+
+## 最终评估与实物准备
+
+- [多种子实验与消融小结](docs/实验小结.md) 记录 20 份独立模型、3 个固定策略和 2,530 次评估。复跑用 `uv run --extra rl python experiments/study.py --workers 4`，无需覆盖演示模型。控制台已保存 study.json 快照。
+- `uv run --extra rl --with amqtt==0.12.2 python experiments/bench.py` 在随机回环端口启动独立代理，验证双合成节点、人工接管、重试和冻结推理。不会连接实物。演示模型不存在时只测可用策略。
+- 默认启动入口只运行仿真。只有手动配置设备模式和 MQTT 的网关才显示实物联调页。真正的双节点、功耗、网络和故障验收见 [#10](https://github.com/Naloam/smart-home-marl/issues/10)。
