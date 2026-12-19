@@ -6,6 +6,7 @@ import json
 import random
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -16,15 +17,16 @@ from simulator.episode import Episode
 from simulator.scenarios import get_scenario, list_scenarios
 
 
-def train(algo, episodes, seed, out):
+def train(algo, episodes, seed, out, *, variant="standard", matched=False, commit=None):
     out.mkdir(parents=True, exist_ok=False)
     if algo == "qmix":
         from algorithms.qmix import Learner
 
-        policy = Learner(seed)
+        policy = Learner(seed, local_only=variant == "local_only")
     else:
         policy = IndependentQ()
     rng = random.Random(seed)
+    schedule = random.Random(seed + 10000) if matched else rng
     keys = [k for k in list_scenarios() if get_scenario(k).split == "train"]
     metadata = dict(
         algorithm=algo,
@@ -35,7 +37,10 @@ def train(algo, episodes, seed, out):
         scenario_set_version="v1",
         gamma=0.92,
         epsilon="1 to .05 linear over 80%",
-        commit=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        variant=variant,
+        matched=matched,
+        commit=commit
+        or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         python=sys.version,
         mode="simulator",
         alpha=0.2 if algo == "independent_q" else 0.001,
@@ -43,9 +48,12 @@ def train(algo, episodes, seed, out):
     (out / "metadata.json").write_text(json.dumps(metadata, indent=2), encoding="utf8")
     with (out / "train.jsonl").open("w", encoding="utf8") as log:
         for i in range(episodes):
-            single = algo == "independent_q" and i < max(1, episodes // 10)
-            key = "sudden_occupancy" if single else rng.choice(keys)
+            single = not matched and algo == "independent_q" and i < max(1, episodes // 10)
+            key = "sudden_occupancy" if single else schedule.choice(keys)
             ep = Episode(key, seed + i, algo, policy=policy)
+            if variant == "no_switch":
+                cfg = ep.env.config
+                ep.env.config = replace(cfg, reward_weights={**cfg.reward_weights, "switch": 0.0})
             epsilon = max(0.05, 1 - i / (0.8 * episodes))
             for _ in range(ep.scene.duration):
                 obs = ep.obs
@@ -63,7 +71,14 @@ def train(algo, episodes, seed, out):
                 policy.update(obs, idx, row["rewards"], ep.obs, ep.t == ep.scene.duration)
             log.write(
                 json.dumps(
-                    dict(episode=i, scenario=key, epsilon=epsilon, single=single, **ep.metrics())
+                    dict(
+                        episode=i,
+                        environment_seed=seed + i,
+                        scenario=key,
+                        epsilon=epsilon,
+                        single=single,
+                        **ep.metrics(),
+                    )
                 )
                 + "\n"
             )

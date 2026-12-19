@@ -61,7 +61,8 @@ class QMix(Policy):
 
 
 class Learner(QMix):
-    def __init__(self, seed):
+    def __init__(self, seed, *, local_only=False):
+        self.local_only = local_only
         torch.manual_seed(seed)
         torch.set_num_threads(1)
         super().__init__()
@@ -80,7 +81,7 @@ class Learner(QMix):
             (
                 [features(o) for o in obs.values()],
                 list(indices.values()),
-                sum(rewards.values()),
+                list(rewards.values()),
                 [features(o) for o in after.values()],
                 float(done),
             )
@@ -93,8 +94,12 @@ class Learner(QMix):
         q = self.net(states).gather(-1, actions.unsqueeze(-1)).squeeze(-1)
         with torch.no_grad():
             future = self.target(nxt).amax(-1)
-            target = r + 0.92 * (1 - mask) * self.target_mix(future, nxt)
-        loss = F.smooth_l1_loss(self.mix(q, states), target)
+            if self.local_only:
+                target = r + 0.92 * (1 - mask[:, None]) * future
+            else:
+                target = r.sum(1) + 0.92 * (1 - mask) * self.target_mix(future, nxt)
+        estimate = q if self.local_only else self.mix(q, states)
+        loss = F.smooth_l1_loss(estimate, target)
         self.optimizer.zero_grad()
         loss.backward()
         nn.utils.clip_grad_norm_(self.params, 10.0)
