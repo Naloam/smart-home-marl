@@ -27,6 +27,14 @@ import {
   Settings2,
   Expand,
 } from 'lucide-vue-next'
+import benchmark from './benchmark.json'
+const labels: Record<string, string> = {
+  cooperative: '协同调度',
+  timer: '定时控制',
+  rule_based: '独立规则',
+  independent_q: '独立 Q 学习',
+  qmix: 'QMIX',
+}
 import HomeScene from './components/HomeScene.vue'
 
 type Room = {
@@ -186,6 +194,10 @@ async function step(count = 1, override?: typeof form.value) {
     dialog.value?.close()
   })
 }
+function skip(count=1){
+  running.value=false
+  return step(count)
+}
 function open(i: number) {
   if (busy.value) return
   running.value = false
@@ -205,7 +217,7 @@ async function save() {
     setup.value.seed = seed.value
     dialog.value?.close()
   })
-  if (!error.value) await restart()
+  if (!error.value) await changeScene()
 }
 async function navigate(i: number) {
   if (busy.value) return
@@ -231,6 +243,7 @@ function download() {
             version: 'v1',
             ...params(),
             results: results.value,
+            historicalBenchmark: benchmark,
           },
           null,
           2,
@@ -362,10 +375,7 @@ onUnmounted(() => clearInterval(timer))
               <button
                 title="下一分钟"
                 class="icon"
-                @click="
-                  running = false
-                  step()
-                "
+                @click="skip()"
                 :disabled="done || busy"
               >
                 <StepForward />
@@ -381,10 +391,7 @@ onUnmounted(() => clearInterval(timer))
               <button
                 class="jump"
                 :disabled="done || busy"
-                @click="
-                  running = false
-                  step(10)
-                "
+                @click="skip(10)"
               >
                 +10 分钟
               </button>
@@ -588,6 +595,47 @@ onUnmounted(() => clearInterval(timer))
             估算。两项比率按有人房间分钟计算。节能结论需要结合舒适度和多种子实验判断。
           </p>
         </template>
+      </section>
+      <section v-if="tab === 1" class="panel details benchmark">
+        <h2><ChartNoAxesCombined />冻结测试集 · 历史实验快照</h2>
+        <p>
+          以下数值固定于版本
+          {{
+            benchmark.meta.git_commit.slice(0, 7)
+          }}，不随上方控件变化。每种策略按
+          {{ benchmark.scenarios.length }} 个测试场景、{{
+            benchmark.meta.seed.length
+          }}
+          个环境种子等权平均。每种学习算法仅训练一份模型。
+        </p>
+        <div class="scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>控制策略</th>
+                <th>样本</th>
+                <th>能耗</th>
+                <th>体感越界率</th>
+                <th>照度不足率</th>
+                <th>平均切换次数</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="r in benchmark.results" :key="r.mode">
+                <td>{{ labels[r.mode] }}</td>
+                <td>{{ r.count }}</td>
+                <td>{{ r.energy_wh.toFixed(2) }} Wh</td>
+                <td>{{ pct(r.comfort_violation_rate) }}</td>
+                <td>{{ pct(r.light_deficit_rate) }}</td>
+                <td>{{ r.device_switches.toFixed(1) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          这批仿真中，QMIX
+          比独立规则更少出现体感越界，同时耗电更多、照度不足更频繁。暂不能据此宣称节能。
+        </p>
       </section>
       <section v-if="tab === 2" class="panel details">
         <h2>最近 100 条事件</h2>

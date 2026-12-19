@@ -69,8 +69,6 @@ experiments/results/<run_id>/
 - 仿真能耗与实测能耗分开报告;
 - 无改善时报告负结果与原因分析,不得隐藏。
 
-## 7. 当前实现
+## 7. 攀登杯预选实现
 
-- `experiments/evaluate.py`:规则基线评估入口,输出 metrics + metadata;
-- `experiments/configs/rule_baseline.yaml`:基线实验配置(实验 ID、场景、seed、步数);
-- `experiments/train.py`:RL 训练入口占位,未实现(见 GitHub Issues)。
+本节更新上方 v0.1 的实施状态。实际执行口径见 decisions/0002-presentation.md。已实现 22 组 v1 场景，三种基线、独立 Q 与 QMIX 共用 Episode。体感代理和照度违约分开统计。实验目录内逐分钟事件使用 events.jsonl.gz，回合汇总使用 episode_metrics.csv，分组统计为 metrics.json。执行方法见 README。每种学习方法暂有单一训练种子，消融、实际回执和网络延迟实验待补充。

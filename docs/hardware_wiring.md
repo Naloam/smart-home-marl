@@ -37,5 +37,4 @@
 
 ## 5. 当前状态
 
-`firmware/room_node/` 目前只有 README 说明,代码在 G3 阶段实现;
-固件框架(ESP-IDF 或 PlatformIO)由硬件负责人在第一周评估后决策并记录 ADR。
+已提供可编译的 PlatformIO 参考固件，见 firmware/room_node/README.md。器件、接线、回执、功耗和故障恢复仍需实物验收。

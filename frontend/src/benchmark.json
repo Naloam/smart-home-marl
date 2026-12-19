@@ -1,0 +1,79 @@
+{
+  "meta": {
+    "timestamp": "20261219-082830",
+    "seed": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "algorithm": [
+      "cooperative",
+      "rule_based",
+      "timer",
+      "independent_q",
+      "qmix"
+    ],
+    "run_mode": "simulator",
+    "scenario_set_version": "v1",
+    "python": "3.11.13",
+    "git_commit": "9a4150b82f88cb2f7b79dc744d1e1c80e2fd38c3",
+    "lock": "fe0b473e94df0d1896b6340122d0e9c83e0292fdc0d809c7590ee742b5718e71",
+    "models": {
+      "independent_q": "e536ebdfec16c4d7cb81b4df8a9850ac6f93d3e10bc4be1a80eba3f6f6eb0abe",
+      "qmix": "6152aa520d91068cd0435bda71413d41a93fbc6cf8700e4d2d68bcd52dc92994"
+    }
+  },
+  "scenarios": [
+    "abnormal",
+    "disconnect",
+    "duplicate",
+    "missing",
+    "rain",
+    "study",
+    "timeout"
+  ],
+  "results": [
+    {
+      "mode": "cooperative",
+      "count": 35,
+      "energy_wh": 43.671429,
+      "comfort_violation_rate": 0.095,
+      "light_deficit_rate": 0.116721,
+      "device_switches": 5.742857
+    },
+    {
+      "mode": "rule_based",
+      "count": 35,
+      "energy_wh": 39.569048,
+      "comfort_violation_rate": 0.173799,
+      "light_deficit_rate": 0.105411,
+      "device_switches": 4.0
+    },
+    {
+      "mode": "timer",
+      "count": 35,
+      "energy_wh": 15.409524,
+      "comfort_violation_rate": 0.285714,
+      "light_deficit_rate": 0.649405,
+      "device_switches": 1.285714
+    },
+    {
+      "mode": "independent_q",
+      "count": 35,
+      "energy_wh": 41.154762,
+      "comfort_violation_rate": 0.117359,
+      "light_deficit_rate": 0.164448,
+      "device_switches": 12.571429
+    },
+    {
+      "mode": "qmix",
+      "count": 35,
+      "energy_wh": 43.699048,
+      "comfort_violation_rate": 0.04013,
+      "light_deficit_rate": 0.195952,
+      "device_switches": 4.514286
+    }
+  ]
+}
