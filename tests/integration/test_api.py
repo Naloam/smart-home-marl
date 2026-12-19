@@ -44,7 +44,7 @@ class TestEvents:
         assert response.status_code == 200
         data = response.json()
         assert isinstance(data["events"], list)
-        assert data["events"] == []  # 当前无历史事件
+        assert len(data["events"]) <= 100
 
 
 class TestEndToEnd:

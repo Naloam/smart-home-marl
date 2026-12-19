@@ -42,4 +42,4 @@ class EventResponse(BaseModel):
     type: str
     reason_code: str | None = None
     message: str
-    source: DataSource | Literal["system"]
+    source: DataSource | Literal["system", "simulator"]

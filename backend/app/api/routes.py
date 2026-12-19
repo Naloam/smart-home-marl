@@ -12,6 +12,7 @@ from backend.app.schemas.status import (
     HealthResponse,
     SystemStatusResponse,
 )
+from backend.app.services.history import recent
 from backend.app.services.status_service import StatusService
 
 health_router = APIRouter(tags=["health"])
@@ -43,5 +44,4 @@ def system_status(service: StatusService = Depends(_status_service)) -> SystemSt
 
 @api_router.get("/events", response_model=EventsResponse)
 def events(settings: Settings = Depends(get_settings)) -> EventsResponse:
-    # 事件流水(安全拦截/模式切换/故障)依赖执行服务,G3 前返回空列表
-    return EventsResponse(events=[], note="当前无历史事件(事件流水在 G3 阶段接入)")
+    return EventsResponse(events=recent(), note="仅展示最近 100 条本地事件")

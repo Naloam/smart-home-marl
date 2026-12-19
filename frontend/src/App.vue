@@ -1,174 +1,672 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import {
+  House,
+  Activity,
+  ShieldCheck,
+  SlidersHorizontal,
+  Pause,
+  Play,
+  RotateCcw,
+  StepForward,
+  ListTree,
+  ChartNoAxesCombined,
+  Lightbulb,
+  Fan,
+  Sofa,
+  BedDouble,
+  X,
+  Download,
+  ArrowRight,
+  Zap,
+  Sun,
+  Thermometer,
+  Droplets,
+  ScanLine,
+  Layers,
+  Settings2,
+  Expand,
+} from 'lucide-vue-next'
+import HomeScene from './components/HomeScene.vue'
 
-import { fetchJson } from '@/api/client'
-import RoomCard from '@/components/RoomCard.vue'
-import type { EventsResponse, SystemStatus } from '@/types'
-
-const REFRESH_INTERVAL_MS = 5000
-
-const status = ref<SystemStatus | null>(null)
-const events = ref<EventsResponse | null>(null)
-const loading = ref(true)
-const error = ref<string | null>(null)
-let timer: ReturnType<typeof setInterval> | null = null
-
-async function refresh(): Promise<void> {
+type Room = {
+  id: string
+  name: string
+  temp: number | null
+  humidity: number | null
+  lux: number | null
+  target: number
+  occupied: boolean | null
+  level: number
+  fan: boolean
+  power: number
+  want: number
+  manual: boolean
+  remaining: number
+  reason: string
+  fault: string
+}
+type Frame = {
+  rooms: Room[]
+  t: number
+  load: number
+  demand: number
+  conflict: boolean
+}
+type Metrics = {
+  energy_wh: number
+  comfort_violation_rate: number | null
+  light_deficit_rate: number | null
+  device_switches: number
+  conflicts: number
+  adjusted: number
+  rejected: number
+  peak: number
+  reward: number
+  name: string
+}
+type Result = { frames: Frame[]; id: string; metrics: Metrics }
+type Scenario = {
+  id: string
+  title: string
+  focus: string
+  duration: number
+  split: string
+}
+type EventRow = {
+  event_id: string
+  timestamp: string
+  type: string
+  message: string
+}
+const scenarios = ref<Scenario[]>([]),
+  modes = ref<Record<string, string>>({})
+const prefs = ref({ enabled: false, living_room: 330, bedroom: 300 })
+const setup = ref({
+  scenario: 'evening',
+  mode: 'cooperative',
+  limit: 30,
+  seed: 42,
+})
+const scene = computed(() =>
+  scenarios.value.find((s) => s.id === setup.value.scenario)!,
+)
+const frames = ref<Frame[]>([]),
+  f = computed(() => frames.value.at(-1)!)
+const stats = ref<Metrics>(),
+  results = ref<Metrics[]>([]),
+  events = ref<EventRow[]>([])
+const busy = ref(false),
+  error = ref(''),
+  running = ref(true),
+  speed = ref(1),
+  tab = ref(0)
+const dialog = ref<HTMLDialogElement>(),
+  selected = ref(0),
+  form = ref({ room: '', level: 0, fan: false, minutes: 15 })
+const draft = ref({ ...prefs.value }),
+  seed = ref(42)
+const done = computed(() => f.value?.t >= scene.value?.duration)
+const history = computed(() => frames.value.slice(-60))
+const path = (k: 'load' | 'demand') =>
+  history.value
+    .map((a, i) =>
+      [
+        (i * 600) / Math.max(1, history.value.length - 1),
+        100 - a[k] * 2.7,
+      ].join(','),
+    )
+    .join(' ')
+const pct = (n: number | null) =>
+  n === null ? '—' : (n * 100).toFixed(1) + '%'
+let id = '',
+  timer: number
+async function api(url: string, body?: unknown, method = 'POST') {
+  const r = await fetch(
+    '/api/v1/' + url,
+    body === undefined
+      ? {}
+      : {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+  )
+  if (!r.ok) {
+    const d = await r.json()
+    throw Error(typeof d.detail === 'string' ? d.detail : '请检查输入范围')
+  }
+  return r.json()
+}
+async function perform(fn: () => Promise<void>) {
+  if (busy.value) return
+  busy.value = true
+  error.value = ''
   try {
-    status.value = await fetchJson<SystemStatus>('/api/v1/status')
-    events.value = await fetchJson<EventsResponse>('/api/v1/events')
-    error.value = null
-  } catch (err) {
-    error.value =
-      err instanceof Error
-        ? `无法连接后端 API(${err.message})。请确认后端已启动:uv run uvicorn backend.app.main:app --port 8000`
-        : '无法连接后端 API。'
+    await fn()
+  } catch (e) {
+    running.value = false
+    error.value = e instanceof Error ? e.message : '操作失败'
   } finally {
-    loading.value = false
+    busy.value = false
   }
 }
-
-onMounted(() => {
-  void refresh()
-  timer = setInterval(() => void refresh(), REFRESH_INTERVAL_MS)
+function apply(r: Result) {
+  id = r.id
+  frames.value.push(...r.frames)
+  stats.value = r.metrics
+  if (done.value) running.value = false
+}
+const params = () => ({ ...setup.value, targets: prefs.value })
+async function restart() {
+  await perform(async () => {
+    if (!scenarios.value.length) {
+      const cat = await api('lab')
+      scenarios.value = cat.scenarios
+      modes.value = cat.modes
+      prefs.value = cat.preferences
+    }
+    const r = await api('lab/start', params())
+    frames.value = []
+    running.value = true
+    tab.value = 0
+    results.value = []
+    apply(r)
+  })
+}
+async function step(count = 1, override?: typeof form.value) {
+  await perform(async () => {
+    const r = await api('lab/' + id + '/step', { count, override })
+    apply(r)
+    dialog.value?.close()
+  })
+}
+function open(i: number) {
+  if (busy.value) return
+  running.value = false
+  selected.value = i
+  if (i < 2) {
+    const r = f.value.rooms[i]
+    form.value = { room: r.id, level: r.level, fan: r.fan, minutes: 15 }
+  } else {
+    draft.value = { ...prefs.value }
+    seed.value = setup.value.seed
+  }
+  dialog.value?.showModal()
+}
+async function save() {
+  await perform(async () => {
+    prefs.value = await api('preferences', draft.value, 'PUT')
+    setup.value.seed = seed.value
+    dialog.value?.close()
+  })
+  if (!error.value) await restart()
+}
+async function navigate(i: number) {
+  if (busy.value) return
+  tab.value = i
+  if (i > 0) running.value = false
+  if (i === 1)
+    await perform(async () => {
+      results.value = await api('lab/compare', params())
+    })
+  if (i === 2)
+    await perform(async () => {
+      events.value = (await api('events')).events
+    })
+}
+function download() {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(
+    new Blob(
+      [
+        JSON.stringify(
+          {
+            source: 'simulator',
+            version: 'v1',
+            ...params(),
+            results: results.value,
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: 'application/json' },
+    ),
+  )
+  a.download = setup.value.scenario + '-seed' + setup.value.seed + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+function full() {
+  if (document.fullscreenElement) document.exitFullscreen()
+  else document.documentElement.requestFullscreen()
+}
+onMounted(async () => {
+  await restart()
+  timer = window.setInterval(() => {
+    if (
+      running.value &&
+      !busy.value &&
+      !done.value &&
+      tab.value === 0 &&
+      !document.hidden
+    )
+      step(speed.value)
+  }, 1600)
 })
-
-onUnmounted(() => {
-  if (timer !== null) clearInterval(timer)
-})
+onUnmounted(() => clearInterval(timer))
 </script>
-
 <template>
-  <header class="page-header">
-    <h1>智能家居多智能体控制台</h1>
-    <span v-if="status?.data_source === 'mock'" class="banner banner-mock">
-      ⚠ MOCK DATA — 当前展示的是后端模拟数据,不代表真实设备
-    </span>
-  </header>
-
-  <p v-if="status" class="meta">
-    系统模式:<strong>{{ status.system_mode }}</strong>
-    · 控制策略:<strong>{{ status.policy_mode }}</strong>(演示占位)
-  </p>
-
-  <p v-if="loading" class="state">加载中…</p>
-
-  <div v-else-if="error" class="state error">
-    <p>{{ error }}</p>
-    <button type="button" @click="refresh()">重试</button>
-  </div>
-
-  <template v-else-if="status">
-    <div class="grid">
-      <RoomCard v-for="room in status.rooms" :key="room.room_id" :room="room" />
+  <header>
+    <div class="shell top">
+      <div class="brand">
+        <div class="mark"><House :size="24" /><i /></div>
+        栖衡 <small>HOME LAB</small>
+      </div>
+      <nav>
+        <button
+          v-for="(n, i) in ['协同控制', '策略对比', '事件记录']"
+          :key="n"
+          :class="{ active: tab === i }"
+          @click="navigate(i)"
+        >
+          <component :is="[Layers, ChartNoAxesCombined, ListTree][i]" />{{ n }}
+        </button>
+      </nav>
+      <div class="row">
+        <span class="tag"><b /> 本地仿真</span
+        ><button class="icon" title="全屏演示" @click="full"><Expand /></button>
+      </div>
     </div>
-
-    <section class="events">
-      <h2>最近事件</h2>
-      <p v-if="events && events.events.length === 0" class="state">
-        {{ events.note }}
-      </p>
-      <ul v-else-if="events">
-        <li v-for="event in events.events" :key="event.event_id">
-          <time>{{ new Date(event.timestamp).toLocaleTimeString() }}</time>
-          <span class="event-type">{{ event.type }}</span>
-          <span>{{ event.message }}</span>
-        </li>
-      </ul>
-    </section>
-  </template>
-
-  <footer class="page-footer">
-    <small>smart-home-marl 前端 · Vue 3 + TypeScript · 数据每 {{ REFRESH_INTERVAL_MS / 1000 }}s 刷新</small>
-  </footer>
+  </header>
+  <main class="shell">
+    <div v-if="error" class="error">
+      {{ error }} <button @click="restart">重新运行</button>
+    </div>
+    <template v-if="f && stats">
+      <div class="toolbar">
+        <div>
+          <h1>
+            {{ ['双区域协同控制', '同场景策略对比', '系统事件记录'][tab] }}
+          </h1>
+          <small v-if="tab !== 2"
+            >场景集 v1　/　Seed {{ setup.seed }}　/　{{ scene.focus }}</small
+          >
+        </div>
+        <div v-if="tab !== 2" class="row controls">
+          <label
+            ><ScanLine /><select
+              v-model="setup.scenario"
+              aria-label="仿真场景"
+              :disabled="busy"
+              @change="restart"
+            >
+              <option v-for="s in scenarios" :key="s.id" :value="s.id">
+                {{ s.title }}
+              </option>
+            </select></label
+          >
+          <label v-if="!tab"
+            ><Activity /><select
+              v-model="setup.mode"
+              aria-label="控制策略"
+              :disabled="busy"
+              @change="restart"
+            >
+              <option v-for="(m, k) in modes" :key="k" :value="k">
+                {{ m }}
+              </option>
+            </select></label
+          >
+          <button title="偏好与种子" @click="open(2)"><Settings2 />偏好</button>
+          <button
+            class="primary"
+            v-if="tab === 1"
+            @click="download"
+            :disabled="busy || !results.length"
+          >
+            <Download />导出结果
+          </button>
+        </div>
+        <button v-else @click="navigate(2)"><RotateCcw />刷新</button>
+      </div>
+      <template v-if="!tab">
+        <div class="dashboard">
+          <section class="panel stage">
+            <div class="stagebar row">
+              <span class="tag"
+                ><b :class="{ idle: !running }" />{{
+                  done ? '已完成' : running ? '运行中' : '已暂停'
+                }}</span
+              ><small>第 {{ f.t }} / {{ scene.duration }} 分钟</small>
+            </div>
+            <HomeScene :rooms="f.rooms" @open="open" />
+            <div class="play row">
+              <button class="icon" title="重新运行" @click="restart">
+                <RotateCcw />
+              </button>
+              <button
+                class="primary"
+                @click="done ? restart() : (running = !running)"
+              >
+                <Pause v-if="running" /><Play v-else />{{
+                  done ? '重播' : running ? '暂停' : '继续'
+                }}
+              </button>
+              <button
+                title="下一分钟"
+                class="icon"
+                @click="
+                  running = false
+                  step()
+                "
+                :disabled="done || busy"
+              >
+                <StepForward />
+              </button>
+              <select v-model="speed" aria-label="播放速度">
+                <option v-for="v in [1, 3, 10, 30]" :key="v" :value="v">
+                  {{ v }}×
+                </option>
+              </select>
+              <div class="track">
+                <i :style="{ width: (f.t / scene.duration) * 100 + '%' }" />
+              </div>
+              <button
+                class="jump"
+                :disabled="done || busy"
+                @click="
+                  running = false
+                  step(10)
+                "
+              >
+                +10 分钟
+              </button>
+            </div>
+          </section>
+          <div class="side">
+            <section class="panel power">
+              <div class="between">
+                <h2><Zap />共享功率</h2>
+                <span class="safe"><ShieldCheck />未超限</span>
+              </div>
+              <div class="between watts">
+                <div>
+                  <strong>{{ f.load }}</strong> / {{ setup.limit }} W
+                </div>
+                <label
+                  >预算<select
+                    v-model="setup.limit"
+                    :disabled="busy"
+                    @change="restart"
+                    aria-label="共享功率预算"
+                  >
+                    <option
+                      v-for="v in [17, 20, 24, 26, 30]"
+                      :key="v"
+                      :value="v"
+                    >
+                      {{ v }} W
+                    </option>
+                  </select></label
+                >
+              </div>
+              <div class="meter">
+                <i
+                  v-for="r in f.rooms"
+                  :key="r.id"
+                  :style="{ width: (r.power / setup.limit) * 100 + '%' }"
+                />
+              </div>
+              <div class="legend">
+                <span v-for="r in f.rooms" :key="r.id"
+                  >{{ r.name }} {{ r.power }} W</span
+                ><small>可用 {{ setup.limit - f.load }} W</small>
+              </div>
+              <div class="verdict">
+                <span>{{ f.conflict ? '需求超出预算' : '需求在预算内' }}</span
+                >{{ f.demand }} W <ArrowRight /> {{ f.load }} W
+              </div>
+            </section>
+            <section class="panel room" v-for="(r, i) in f.rooms" :key="r.id">
+              <div class="between">
+                <h2>
+                  <component :is="i ? BedDouble : Sofa" />{{ r.name
+                  }}<small>{{
+                    r.occupied === null ? '未知' : r.occupied ? '有人' : '无人'
+                  }}</small>
+                </h2>
+                <button class="link" @click="open(i)">
+                  <SlidersHorizontal />{{
+                    r.manual ? '接管中 ' + r.remaining + ' 分钟' : '手动控制'
+                  }}
+                </button>
+              </div>
+              <div class="sensors">
+                <span><Thermometer />{{ r.temp ?? '—' }} °C</span
+                ><span><Droplets />{{ r.humidity ?? '—' }} %</span
+                ><span><Sun />{{ r.lux ?? '—' }} lx</span>
+              </div>
+              <div class="devices">
+                <span :class="{ on: r.level }"
+                  ><Lightbulb />{{ r.level ? r.level + ' 档' : '关闭' }}</span
+                ><span :class="{ on: r.fan }"
+                  ><Fan :class="{ spin: r.fan && running }" />{{
+                    r.fan ? '开启' : '关闭'
+                  }}</span
+                ><small :class="{ notice: r.fault || r.want !== r.power }">{{
+                  r.reason
+                }}</small>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="lower">
+          <section class="panel graph">
+            <div class="between">
+              <h2><Activity />功率轨迹</h2>
+              <div class="legend"><span>执行</span><span>需求</span></div>
+            </div>
+            <svg viewBox="0 0 620 108" preserveAspectRatio="none">
+              <path
+                d="M0 19H600M0 59H600M0 100H600"
+                stroke="#2d4154"
+                stroke-dasharray="4 4"
+              />
+              <path
+                :d="'M0 ' + (100 - setup.limit * 2.7) + 'h600'"
+                stroke="#eabc73"
+                stroke-dasharray="6 6"
+              />
+              <polyline
+                :points="path('demand')"
+                stroke="#87abff"
+                fill="none"
+                stroke-width="2.5"
+              />
+              <polyline
+                :points="path('load')"
+                stroke="#59e7be"
+                fill="none"
+                stroke-width="3"
+              />
+              <circle
+                :cx="history.length > 1 ? 600 : 3"
+                :cy="100 - f.load * 2.7"
+                r="4"
+                fill="#59e7be"
+              />
+            </svg>
+            <div class="between">
+              <small>第 {{ history[0].t }} 分钟</small
+              ><small>虚线为预算 · {{ setup.limit }} W</small
+              ><small>第 {{ f.t }} 分钟</small>
+            </div>
+          </section>
+          <section class="panel summary">
+            <div class="between">
+              <h2><ChartNoAxesCombined />本轮指标</h2>
+              <button class="link" @click="navigate(1)">
+                对比策略 <ArrowRight />
+              </button>
+            </div>
+            <div class="numbers">
+              <div>
+                <small>累计能耗</small>{{ stats.energy_wh.toFixed(2) }} Wh
+              </div>
+              <div><small>功率冲突</small>{{ stats.conflicts }} 次</div>
+              <div>
+                <small>体感越界率</small>{{ pct(stats.comfort_violation_rate) }}
+              </div>
+              <div>
+                <small>照度不足率</small>{{ pct(stats.light_deficit_rate) }}
+              </div>
+            </div>
+          </section>
+        </div>
+      </template>
+      <section v-if="tab === 1" class="panel details">
+        <h2>{{ scene.title }} · 完整 {{ scene.duration }} 分钟</h2>
+        <p>
+          相同扰动、预算 {{ setup.limit }} W
+          和偏好，独立重跑各策略。对比不包含临时手动操作。
+        </p>
+        <div v-if="busy">正在计算…</div>
+        <template v-else>
+          <div class="bars" v-for="r in results" :key="r.name">
+            <span>{{ r.name }}</span>
+            <div class="track">
+              <i
+                :style="{
+                  width:
+                    (r.energy_wh /
+                      Math.max(1, ...results.map((m) => m.energy_wh))) *
+                      100 +
+                    '%',
+                }"
+              />
+            </div>
+            {{ r.energy_wh.toFixed(2) }} Wh
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>控制策略</th>
+                  <th>峰值</th>
+                  <th>体感越界率</th>
+                  <th>照度不足率</th>
+                  <th>设备切换</th>
+                  <th>需求冲突</th>
+                  <th>降载动作</th>
+                  <th>安全拒绝</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="r in results" :key="r.name">
+                  <td>{{ r.name }}</td>
+                  <td>{{ r.peak }} W</td>
+                  <td>{{ pct(r.comfort_violation_rate) }}</td>
+                  <td>{{ pct(r.light_deficit_rate) }}</td>
+                  <td>{{ r.device_switches }}</td>
+                  <td>{{ r.conflicts }}</td>
+                  <td>{{ r.adjusted }}</td>
+                  <td>{{ r.rejected }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            体感按开风扇时降低 2 °C
+            估算。两项比率按有人房间分钟计算。节能结论需要结合舒适度和多种子实验判断。
+          </p>
+        </template>
+      </section>
+      <section v-if="tab === 2" class="panel details">
+        <h2>最近 100 条事件</h2>
+        <div class="event" v-for="e in events" :key="e.event_id">
+          <small>{{ new Date(e.timestamp).toLocaleString() }}</small
+          ><span>{{ e.type }}</span
+          >{{ e.message }}
+        </div>
+      </section>
+      <footer>
+        栖衡　/　多智能体智能家居实验平台　 ·　数据由本地仿真器生成，未连接实物
+      </footer>
+    </template>
+    <p v-else-if="!error">正在加载仿真环境…</p>
+  </main>
+  <dialog ref="dialog">
+    <div class="between">
+      <h2>
+        {{
+          selected === 2 ? '仿真偏好' : f?.rooms[selected]?.name + '手动接管'
+        }}
+      </h2>
+      <button class="icon" @click="dialog?.close()"><X /></button>
+    </div>
+    <p class="notice" v-if="error">{{ error }}</p>
+    <form v-if="selected === 2" @submit.prevent="save">
+      <label
+        >随机种子<input
+          type="number"
+          min="0"
+          max="99999"
+          v-model.number="seed"
+          required
+      /></label>
+      <label
+        >覆盖场景预设照度<input type="checkbox" v-model="draft.enabled"
+      /></label>
+      <label
+        >客厅目标 lx<input
+          :disabled="!draft.enabled"
+          type="number"
+          min="100"
+          max="400"
+          v-model.number="draft.living_room"
+          required
+      /></label>
+      <label
+        >卧室目标 lx<input
+          :disabled="!draft.enabled"
+          type="number"
+          min="100"
+          max="400"
+          v-model.number="draft.bedroom"
+          required
+      /></label>
+      <button class="primary">保存并重新运行</button>
+    </form>
+    <form v-else @submit.prevent="step(1, form)">
+      <label
+        >灯光档位<select v-model="form.level">
+          <option v-for="v in [0, 1, 2, 3]" :value="v" :key="v">
+            {{ v ? v + ' 档' : '关闭' }}
+          </option>
+        </select></label
+      >
+      <label>风扇<input type="checkbox" v-model="form.fan" /></label>
+      <label
+        >接管时长<select v-model="form.minutes">
+          <option v-for="v in [5, 15, 30, 60]" :key="v" :value="v">
+            {{ v }} 分钟
+          </option>
+        </select></label
+      >
+      <small>应用后推进 1 分钟，保持暂停。超时自动恢复策略。</small>
+      <button class="primary" :disabled="done || busy">
+        {{ done ? '本轮结束，请重播' : '应用手动设置' }}
+      </button>
+      <button
+        type="button"
+        v-if="f?.rooms[selected]?.manual"
+        :disabled="done || busy"
+        @click="step(1, { ...form, minutes: 0 })"
+      >
+        解除接管
+      </button>
+    </form>
+  </dialog>
 </template>
-
-<style scoped>
-.page-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-h1 {
-  font-size: 1.4rem;
-  margin: 0;
-}
-
-.banner {
-  padding: 4px 12px;
-  border-radius: 8px;
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-
-.banner-mock {
-  color: #92400e;
-  background: #fef3c7;
-  border: 1px solid #f59e0b;
-}
-
-.meta {
-  color: #4b5563;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 16px;
-}
-
-.state {
-  padding: 24px;
-  text-align: center;
-  color: #6b7280;
-  background: #ffffff;
-  border: 1px dashed #d1d5db;
-  border-radius: 12px;
-}
-
-.error {
-  color: #b91c1c;
-  border-color: #f87171;
-}
-
-.error button {
-  margin-top: 8px;
-  padding: 6px 20px;
-  border-radius: 8px;
-  border: 1px solid #d1d5db;
-  background: #ffffff;
-  cursor: pointer;
-}
-
-.events {
-  margin-top: 24px;
-}
-
-.events h2 {
-  font-size: 1.1rem;
-}
-
-.events ul {
-  list-style: none;
-  padding: 0;
-}
-
-.events li {
-  display: flex;
-  gap: 12px;
-  padding: 6px 0;
-  border-bottom: 1px dashed #e5e7eb;
-}
-
-.event-type {
-  font-weight: 600;
-}
-
-.page-footer {
-  margin-top: 32px;
-  text-align: center;
-  color: #9ca3af;
-}
-</style>
