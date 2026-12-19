@@ -5,7 +5,9 @@ from functools import lru_cache
 from math import ceil
 from pathlib import Path
 
+from algorithms.temporal import scores
 from simulator.home import Action, Home
+from simulator.scenes import resolve
 
 WEIGHTS = Path(__file__).with_name("adaptive_weights.json")
 
@@ -73,11 +75,41 @@ def propose(r, policy):
     )
 
 
+def explain(home, room, requested, action):
+    if room.node:
+        return "只读设备按回报档位预留功率，不参与自动调整。"
+    if room.manual:
+        return "已锁定手动设置。切换场景时仍保留该负载，解除接管后才恢复自动。"
+    if not room.occupied:
+        return f"{home.scene}场景下此区无人，照明和通风关闭。"
+    notes = []
+    if room.member:
+        member = next(p for p in home.members if p.id == room.member)
+        notes.append(f"已应用{member.name}的偏好")
+    if home.scene == "睡眠":
+        notes.append("睡眠时禁止自动开灯")
+    elif room.light_w:
+        delta = room.target - room.ambient
+        notes.append(f"自然光距目标还差 {delta:g} lx" if delta > 0 else "自然光已达标")
+    if room.fan_w:
+        notes.append("室温超过通风阈值" if room.temp > room.threshold else "室温未超过通风阈值")
+    if not room.light_w and not room.fan_w:
+        notes.append("未安装可控设备")
+    if requested != action:
+        freed = room.watts(requested) - room.watts(action)
+        notes.append(f"全屋预算 {home.budget} W，按优先级和收益调低 {freed} W")
+    if home.policy == "temporal":
+        old = room.previous or Action(level=0, fan=False)
+        status = "开" if old.fan else "关"
+        notes.append(f"上轮灯 {old.level} 档、风扇{status}，综合舒适度、电耗与切换代价选档")
+    return "，".join(notes) + "。"
+
+
 class OverBudget(ValueError):
     pass
 
 
-def allocate(rooms, requests, budget, locked):
+def allocate(rooms, requests, budget, locked, values=None):
     """每个功率点只保存当前最优前缀，固定负载不可降档。"""
     fixed = sum(r.watts(requests[r.id]) for r in rooms if r.id in locked)
     if fixed > budget:
@@ -88,7 +120,11 @@ def allocate(rooms, requests, budget, locked):
     for r in sorted((r for r in rooms if r.id not in locked), key=lambda r: r.id):
         want = requests[r.id]
         options = [
-            (r.watts(a), utility(r, a), a)
+            (
+                r.watts(a),
+                values[r.id][a.level, a.fan] if values and r.id in values else utility(r, a),
+                a,
+            )
             for a in candidates(r)
             if a.level <= want.level and a.fan <= want.fan
         ]
@@ -105,8 +141,10 @@ def allocate(rooms, requests, budget, locked):
     return {**requests, **dict(frontier[best][1])}
 
 
-def plan(home: Home, devices=None):
+def plan(home: Home, devices=None, *, table=None):
+    home = resolve(home)
     devices = devices or {}
+    values = {}
     requests = {}
     locked = set()
     for r in home.rooms:
@@ -115,10 +153,16 @@ def plan(home: Home, devices=None):
         elif r.manual:
             requests[r.id] = r.manual
         else:
-            requests[r.id] = propose(r, home.policy)
+            if home.policy == "temporal" and r.occupied:
+                q = values[r.id] = scores(r, table)
+                requests[r.id] = max(candidates(r), key=lambda a: (q[a.level, a.fan], -r.watts(a)))
+            else:
+                requests[r.id] = propose(r, home.policy)
+            if home.scene == "睡眠":
+                requests[r.id].level = 0
             continue
         locked.add(r.id)
-    actions = allocate(home.rooms, requests, home.budget, locked)
+    actions = allocate(home.rooms, requests, home.budget, locked, values)
     results = []
     for r in home.rooms:
         a, want = actions[r.id], requests[r.id]
@@ -144,7 +188,12 @@ def plan(home: Home, devices=None):
         results.append(
             dict(
                 id=r.id,
+                occupied=r.occupied,
+                target=r.target,
+                threshold=r.threshold,
+                priority=r.priority,
                 reason=reason,
+                explanation=explain(home, r, want, a),
                 requested=want,
                 action=a,
                 lux=round(r.ambient if r.node else r.lux(a.level), 1),
