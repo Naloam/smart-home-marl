@@ -158,6 +158,11 @@ function apply(r: Result) {
   if (done.value) running.value = false
 }
 const params = () => ({ ...setup.value, targets: prefs.value })
+async function changeScene() {
+  const previous = tab.value
+  await restart()
+  if (previous === 1 && !error.value) await navigate(1)
+}
 async function restart() {
   await perform(async () => {
     if (!scenarios.value.length) {
@@ -300,7 +305,7 @@ onUnmounted(() => clearInterval(timer))
               v-model="setup.scenario"
               aria-label="仿真场景"
               :disabled="busy"
-              @change="restart"
+              @change="changeScene"
             >
               <option v-for="s in scenarios" :key="s.id" :value="s.id">
                 {{ s.title }}
@@ -425,8 +430,9 @@ onUnmounted(() => clearInterval(timer))
                 ><small>可用 {{ setup.limit - f.load }} W</small>
               </div>
               <div class="verdict">
-                <span>{{ f.conflict ? '需求超出预算' : '需求在预算内' }}</span
-                >{{ f.demand }} W <ArrowRight /> {{ f.load }} W
+                <span>{{
+                  f.conflict ? '需求超出预算' : '需求在预算内'
+                }}</span>{{ f.demand }} W <ArrowRight /> {{ f.load }} W
               </div>
             </section>
             <section class="panel room" v-for="(r, i) in f.rooms" :key="r.id">
@@ -586,8 +592,9 @@ onUnmounted(() => clearInterval(timer))
       <section v-if="tab === 2" class="panel details">
         <h2>最近 100 条事件</h2>
         <div class="event" v-for="e in events" :key="e.event_id">
-          <small>{{ new Date(e.timestamp).toLocaleString() }}</small
-          ><span>{{ e.type }}</span
+          <small>{{ new Date(e.timestamp).toLocaleString() }}</small><span>{{
+            e.type
+          }}</span
           >{{ e.message }}
         </div>
       </section>

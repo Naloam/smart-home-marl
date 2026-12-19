@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
+from algorithms.registry import available
 from backend.app.schemas.status import RoomId
 from backend.app.services.history import prefs, record
 from simulator.episode import FAULTS, NAMES, POLICIES, Episode
@@ -36,13 +37,15 @@ def save_preferences(data: Preferences):
 class Setup(BaseModel):
     scenario: str = "evening"
     seed: int = Field(default=42, ge=0, le=99999)
-    mode: Literal["cooperative", "rule_based", "timer"] = "cooperative"
+    mode: Literal["cooperative", "rule_based", "timer", "independent_q", "qmix"] = "cooperative"
     limit: int = Field(default=30, ge=17, le=30)
     targets: Preferences | None = None
 
     def build(self, mode=None):
         if self.scenario not in list_scenarios():
             raise HTTPException(422, "未知场景")
+        if (mode or self.mode) not in POLICIES | available():
+            raise HTTPException(422, "请先训练此策略")
         p = self.targets
         return Episode(
             self.scenario,
@@ -74,7 +77,7 @@ def catalog():
             for k in list_scenarios()
             if (s := get_scenario(k))
         ],
-        modes=POLICIES,
+        modes=POLICIES | available(),
         preferences=prefs(),
     )
 
@@ -125,7 +128,7 @@ def start(data: Setup):
         runs[key] = ep
         if len(runs) > 32:
             runs.popitem(last=False)
-        record("场景启动", ep.scene.title + " · " + POLICIES[ep.mode])
+        record("场景启动", ep.scene.title + " · " + (POLICIES | available())[ep.mode])
         return advance(key, ep, Advance())
 
 
@@ -141,7 +144,7 @@ def step(key: str, data: Advance):
 @router.post("/lab/compare")
 def compare(data: Setup):
     results = []
-    for mode, name in POLICIES.items():
+    for mode, name in (POLICIES | available()).items():
         ep = data.build(mode)
         for _ in range(ep.scene.duration):
             ep.step()

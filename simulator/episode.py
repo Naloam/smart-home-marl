@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from algorithms.dispatch import Timer, allocate
+from algorithms.registry import MODELS, frozen
 from algorithms.rule_based import RuleBasedPolicy
 from backend.app.safety import SafetyContext, SafetySupervisor
 from simulator import DeviceAction, SmartHomeEnv, get_scenario
@@ -30,6 +31,8 @@ class Episode:
         self.targets = targets
         self.seed = seed
         self.mode = mode
+        if policy is None and mode in MODELS:
+            policy = frozen(mode)
         self.policy = policy or (Timer() if mode == "timer" else RuleBasedPolicy())
         self.limit = limit
         self.safety = SafetySupervisor()
@@ -108,6 +111,8 @@ class Episode:
                 if changed
                 else "定时执行"
                 if self.mode == "timer"
+                else "学习策略"
+                if self.mode in MODELS
                 else "无人休眠"
                 if not obs[r].occupancy
                 else "静音时段"
