@@ -12,7 +12,7 @@ from backend.app.schemas.status import (
     HealthResponse,
     SystemStatusResponse,
 )
-from backend.app.services.execution import Command
+from backend.app.services.execution import Command, Cycle
 from backend.app.services.history import recent
 from backend.app.services.status_service import StatusService
 
@@ -59,3 +59,19 @@ def command(request: Request, cmd: Command):
 @api_router.get("/events", response_model=EventsResponse)
 def events(settings: Settings = Depends(get_settings)) -> EventsResponse:
     return EventsResponse(events=recent(), note="仅展示最近 100 条本地事件")
+
+
+@api_router.post("/commands/cycle")
+def cycle(request: Request, data: Cycle):
+    gateway = getattr(request.app.state, "gateway", None)
+    if not gateway:
+        raise HTTPException(503, "未启用硬件控制")
+    return gateway.cycle(data.policy)
+
+
+@api_router.get("/device/metrics")
+def metrics(request: Request):
+    gateway = getattr(request.app.state, "gateway", None)
+    if not gateway:
+        raise HTTPException(503, "未启用硬件控制")
+    return gateway.metrics()

@@ -25,10 +25,23 @@ POLICIES = {"cooperative": "协同调度", "rule_based": "独立规则", "timer"
 
 
 class Episode:
-    def __init__(self, key, seed=42, mode="cooperative", limit=30, policy=None, targets=None):
+    def __init__(
+        self,
+        key,
+        seed=42,
+        mode="cooperative",
+        limit=30,
+        policy=None,
+        targets=None,
+        fan_mode="auto",
+        quiet_window=(0, 0),
+    ):
         self.scene = get_scenario(key)
         self.env = SmartHomeEnv(scenario=self.scene, max_steps=self.scene.duration)
         self.targets = targets
+        self.fan_mode = fan_mode
+        self.quiet_window = quiet_window
+        self.manual_steps = 0
         self.seed = seed
         self.mode = mode
         if policy is None and mode in MODELS:
@@ -61,6 +74,10 @@ class Episode:
     def prepare(self):
         scene = self.scene
         quiet = scene.quiet[0] <= self.t < scene.quiet[1]
+        start, end = self.quiet_window
+        t = self.t % 1440
+        self.preference_quiet = start <= t < end if start <= end else t >= start or t < end
+        quiet = quiet or self.preference_quiet
         self.env.quiet = quiet
         change = scene.change
         values = self.targets or (change[1:] if change and self.t >= change[0] else scene.target)
@@ -77,12 +94,21 @@ class Episode:
             {r: self.policy.act(o) for r, o in obs.items()} if candidates is None else candidates
         )
         requests = {r: c.action for r, c in hints.items()}
+        if self.preference_quiet or self.fan_mode != "auto":
+            requests = {
+                r: DeviceAction(
+                    a.light_level,
+                    self.fan_mode == "occupied" and not obs[r].quiet and obs[r].occupancy,
+                )
+                for r, a in requests.items()
+            }
         fault, start, end = self.scene.fault
         fault = fault if start <= self.t < end else ""
         room = "bedroom"
         manual = {r: a for r, (a, until) in self.manual.items() if until > self.t}
         if fault == "manual":
             manual.setdefault(room, DeviceAction(1, False))
+        self.manual_steps += len(manual)
         requests.update(manual)
         locked = set(manual)
         if fault in ("missing", "abnormal", "stale", "timeout", "offline", "disconnect"):
@@ -126,6 +152,10 @@ class Episode:
                 if not d.approved
                 else "协同降载"
                 if changed
+                else "静音偏好"
+                if self.preference_quiet
+                else "通风偏好"
+                if self.fan_mode != "auto"
                 else "定时执行"
                 if self.mode == "timer"
                 else "学习策略"
@@ -158,7 +188,9 @@ class Episode:
                     want=power(requests[r]),
                     power=power(a),
                     manual=r in manual,
-                    remaining=max(0, self.manual[r][1] - self.t - 1) if r in self.manual else 0,
+                    remaining=max(0, self.manual[r][1] - self.t - 1)
+                    if r in self.manual
+                    else (end - self.t - 1 if r in manual else 0),
                     reason=FAULTS.get(local, reason),
                     fault=local,
                     decision=d.reason_code,
@@ -183,6 +215,9 @@ class Episode:
             peak=self.peak,
             duplicates=self.duplicates,
             conflicts=self.conflicts,
+            manual_room_steps=self.manual_steps,
+            manual_rate=self.manual_steps / (2 * self.t) if self.t else None,
+            rejection_rate=self.rejects / (2 * self.t) if self.t else None,
             rejected=self.rejects,
             adjusted=self.interventions,
             candidates=2 * self.t,

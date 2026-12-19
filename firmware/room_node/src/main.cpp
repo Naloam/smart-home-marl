@@ -5,6 +5,7 @@
 #include <ArduinoJson.h>
 #include <Adafruit_SHT31.h>
 #include <BH1750.h>
+#include <Adafruit_INA219.h>
 #include <mqtt_client.h>
 #include <time.h>
 #if __has_include("local.h")
@@ -27,6 +28,8 @@ static const char *heartTopic="home/v1/system/heartbeat";
 static esp_mqtt_client_handle_t client=nullptr;
 static Adafruit_SHT31 sht;
 static BH1750 lux;
+static Adafruit_INA219 meter;
+static bool hasMeter=false;
 static bool hasSht=false, hasLux=false, fan=false;
 static volatile bool online=false;
 static uint32_t sequenceId=0, lastCommand=0, lastReport=0, lastHeartbeat=0;
@@ -72,6 +75,11 @@ static void telemetry(){
   float h=hasSht?sht.readHumidity():NAN;
   float light=hasLux?lux.readLightLevel():-1;
   bool valid=isfinite(t)&&isfinite(h)&&light>=0;
+  if(hasMeter){
+    const float watts=meter.getPower_mW()/1000.0f;
+    if(meter.success() && isfinite(watts) && watts>=0)
+      msg["sensors"]["measured_power_w"]=watts;
+  }
   msg["sensors"]["temperature_c"]=t;
   msg["sensors"]["relative_humidity_pct"]=h;
   if(light>=0) msg["sensors"]["illuminance_lux"]=light;
@@ -96,7 +104,14 @@ static void handleCommand(Packet &packet){
   const char *result="rejected";
   bool duplicate=false;
   for(const auto &past:seen) if(past==id) duplicate=true;
-  if(now<1700000000 || expiry.length()!=20 || issued.length()!=20 ||
+  bool validWindow=false;
+  for(int offset=-3;offset<=1;offset++){
+    if(issued==timestamp(now+offset) && expiry==timestamp(now+offset+4)){
+      validWindow=true;
+      break;
+    }
+  }
+  if(!validWindow || now<1700000000 || expiry.length()!=20 || issued.length()!=20 ||
      issued>timestamp(now+1) || issued<timestamp(now-4) ||
      expiry<=timestamp(now) || expiry>timestamp(now+4)){
     result="expired";
@@ -142,6 +157,9 @@ void setup(){
   Wire.begin();
   hasSht=sht.begin(0x44);
   hasLux=lux.begin();
+#ifdef ENABLE_INA219
+  hasMeter=meter.begin();
+#endif
   commands=xQueueCreate(6,sizeof(Packet));
   if(!commands) return;
   WiFi.begin(WIFI_NAME,WIFI_SECRET);
