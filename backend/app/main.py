@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from backend.app import APP_VERSION
+from backend.app.api.homes import router as home_router
 from backend.app.api.lab import router
 from backend.app.api.routes import api_router, health_router
 from backend.app.config import get_settings
@@ -43,11 +44,12 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         title="smart-home-marl backend",
         version=APP_VERSION,
-        description="两区域智能家居多智能体控制研究原型后端(含仿真控制台)",
+        description="栖衡多户型智能家居仿真与双区域设备实验",
     )
     app.include_router(health_router)
     app.include_router(api_router)
     app.include_router(router)
+    app.include_router(home_router)
     dist = Path(__file__).resolve().parents[2] / "frontend/dist"
     if (dist / "index.html").exists():
         app.mount("/", StaticFiles(directory=dist, html=True), name="console")

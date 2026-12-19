@@ -736,6 +736,17 @@ dialog {
 @media (max-width: 680px) {
   nav {
     overflow-x: auto;
+    flex-wrap: wrap;
+    height: auto;
+    justify-content: flex-start;
+  }
+  nav button {
+    height: 42px;
+    font-size: 13px;
+    padding: 0 7px;
+  }
+  nav button svg.lucide {
+    display: none;
   }
   .advice {
     font-size: 12px;
