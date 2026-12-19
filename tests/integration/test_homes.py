@@ -25,6 +25,9 @@ def test_edit_and_run(client):
     assert len(response["results"]) == 7
     assert response["load"] <= home["budget"]
     assert response["results"][-1]["id"] == "room_8"
+    alternate = client.post("/api/v2/plan", json={**response["home"], "policy": "vdn"}).json()
+    assert response["comparison"]["load"] == alternate["load"]
+    assert response["comparison"]["changed"] == alternate["comparison"]["changed"]
     assert client.get("/api/v1/lab").status_code == 200
 
 

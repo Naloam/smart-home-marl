@@ -29,9 +29,12 @@ import {
 } from 'lucide-vue-next'
 import benchmark from './study.json'
 import Devices from './components/Devices.vue'
+import AdaptiveHome from './components/AdaptiveHome.vue'
+const whole = ref(true)
+const mirrored = ref(false)
 const device = ref(false)
 const panels = computed(() => [
-  '协同控制',
+  '双区实验',
   '策略对比',
   '事件记录',
   ...(device.value ? ['实物联调'] : []),
@@ -268,6 +271,7 @@ async function save() {
 }
 async function navigate(i: number) {
   if (busy.value) return
+  whole.value = false
   tab.value = i
   if (i > 0) running.value = false
   if (i === 1)
@@ -312,6 +316,7 @@ onMounted(async () => {
   timer = window.setInterval(() => {
     if (
       running.value &&
+      !whole.value &&
       !busy.value &&
       !done.value &&
       tab.value === 0 &&
@@ -330,10 +335,13 @@ onUnmounted(() => clearInterval(timer))
         栖衡 <small>HOME LAB</small>
       </div>
       <nav>
+        <button :class="{ active: whole }" @click="whole = true">
+          <House />全屋调度
+        </button>
         <button
           v-for="(n, i) in panels"
           :key="n"
-          :class="{ active: tab === i }"
+          :class="{ active: !whole && tab === i }"
           @click="navigate(i)"
         >
           <component :is="[Layers, ChartNoAxesCombined, ListTree, Zap][i]" />{{
@@ -342,12 +350,23 @@ onUnmounted(() => clearInterval(timer))
         </button>
       </nav>
       <div class="row">
-        <span class="tag"><b /> {{ tab === 3 ? '设备模式' : '本地仿真' }}</span
+        <span class="tag"
+          ><b />
+          {{
+            whole
+              ? mirrored
+                ? '混合预演'
+                : '本地仿真'
+              : tab === 3
+                ? '设备模式'
+                : '本地仿真'
+          }}</span
         ><button class="icon" title="全屏演示" @click="full"><Expand /></button>
       </div>
     </div>
   </header>
-  <main class="shell">
+  <AdaptiveHome v-if="whole" @mirror="mirrored = $event" />
+  <main v-else class="shell">
     <div v-if="error" class="error">
       {{ error }} <button @click="restart">重新运行</button>
     </div>

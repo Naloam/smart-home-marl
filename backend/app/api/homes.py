@@ -19,8 +19,7 @@ def catalog(request: Request):
 
 @router.post("/plan")
 def preview(home: Home, request: Request, step: bool = False):
-    if step:
-        advance(home)
+    advance(home, step)
     devices = {}
     measured = {}
     if any(r.node for r in home.rooms):
@@ -39,6 +38,18 @@ def preview(home: Home, request: Request, step: bool = False):
                 r.occupied = row["occupancy"]
                 measured[r.id] = row.get("measured_power_w")
     try:
-        return dict(home=home, measured=measured, **plan(home, devices))
+        active = plan(home, devices)
+        other = "rule" if home.policy == "vdn" else "vdn"
+        baseline = plan(home.model_copy(update={"policy": other}), devices)
+        comparison = {
+            "policy": other,
+            "load": baseline["load"],
+            "changed": [
+                a["id"]
+                for a, b in zip(active["results"], baseline["results"], strict=True)
+                if a["action"] != b["action"]
+            ],
+        }
+        return dict(home=home, measured=measured, comparison=comparison, **active)
     except OverBudget as exc:
         raise HTTPException(409, str(exc)) from exc

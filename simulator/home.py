@@ -117,9 +117,10 @@ def template(size):
     )
 
 
-def advance(home: Home):
-    """推进一分钟。通风只提供体感改善，不把它当成空调。"""
-    home.minute = (home.minute + 1) % 1440
+def advance(home: Home, step: bool = True):
+    """按模拟时钟更新日照。通风只提供体感改善。"""
+    if step:
+        home.minute = (home.minute + 1) % 1440
     if home.daylight:
         for r in home.rooms:
             if not r.node:
