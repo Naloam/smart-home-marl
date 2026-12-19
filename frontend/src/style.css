@@ -713,3 +713,31 @@ svg.home {
     font-size: 17px;
   }
 }
+
+.advice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #3d5260;
+  background: #142b39;
+  color: #bee5de;
+  padding: 7px 18px;
+  border-radius: 12px;
+  margin-top: 14px;
+  font-size: 14px;
+}
+.advice button {
+  margin-left: auto;
+}
+dialog {
+  max-height: 92vh;
+  overflow: auto;
+}
+@media (max-width: 680px) {
+  nav {
+    overflow-x: auto;
+  }
+  .advice {
+    font-size: 12px;
+  }
+}

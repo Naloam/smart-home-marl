@@ -27,13 +27,24 @@ import {
   Settings2,
   Expand,
 } from 'lucide-vue-next'
-import benchmark from './benchmark.json'
+import benchmark from './study.json'
+import Devices from './components/Devices.vue'
+const device = ref(false)
+const panels = computed(() => [
+  '协同控制',
+  '策略对比',
+  '事件记录',
+  ...(device.value ? ['实物联调'] : []),
+])
+
 const labels: Record<string, string> = {
   cooperative: '协同调度',
   timer: '定时控制',
   rule_based: '独立规则',
   independent_q: '独立 Q 学习',
   qmix: 'QMIX',
+  local_only: '局部神经网络',
+  no_switch: 'QMIX 去切换惩罚',
 }
 import HomeScene from './components/HomeScene.vue'
 
@@ -82,6 +93,7 @@ type Scenario = {
   split: string
 }
 type EventRow = {
+  source: string
   event_id: string
   timestamp: string
   type: string
@@ -89,7 +101,14 @@ type EventRow = {
 }
 const scenarios = ref<Scenario[]>([]),
   modes = ref<Record<string, string>>({})
-const prefs = ref({ enabled: false, living_room: 330, bedroom: 300 })
+const prefs = ref({
+  fan_mode: 'auto',
+  quiet_start: 0,
+  quiet_end: 0,
+  enabled: false,
+  living_room: 330,
+  bedroom: 300,
+})
 const setup = ref({
   scenario: 'evening',
   mode: 'cooperative',
@@ -115,6 +134,33 @@ const dialog = ref<HTMLDialogElement>(),
 const draft = ref({ ...prefs.value }),
   seed = ref(42)
 const done = computed(() => f.value?.t >= scene.value?.duration)
+const suggestion = computed(() => {
+  const recent = frames.value.slice(-30)
+  if (!recent.length) return ''
+  const room = recent.at(-1)!.rooms.find((r) => r.fault)
+  if (room) return room.name + ' · ' + room.reason + '，可在事件记录查看详情。'
+  const active = recent
+    .at(-1)!
+    .rooms.find(
+      (r) => r.occupied && !r.manual && r.lux !== null && r.lux < r.target,
+    )
+  if (!active) return ''
+  const seen = recent.map((row) => row.rooms.find((r) => r.id === active.id)!)
+  let streak = 0
+  for (const r of seen.reverse()) {
+    if (!r.occupied || r.lux === null || r.lux >= r.target) break
+    streak++
+  }
+  if (streak < 3) return ''
+  return (
+    active.name +
+    '连续 ' +
+    streak +
+    ' 分钟有人且照度低于 ' +
+    active.target +
+    ' lx，建议临时提高灯光档位或调整预算。'
+  )
+})
 const history = computed(() => frames.value.slice(-60))
 const path = (k: 'load' | 'demand') =>
   history.value
@@ -177,7 +223,8 @@ async function restart() {
       const cat = await api('lab')
       scenarios.value = cat.scenarios
       modes.value = cat.modes
-      prefs.value = cat.preferences
+      device.value = cat.hardware
+      prefs.value = { ...prefs.value, ...cat.preferences }
     }
     const r = await api('lab/start', params())
     frames.value = []
@@ -194,8 +241,8 @@ async function step(count = 1, override?: typeof form.value) {
     dialog.value?.close()
   })
 }
-function skip(count=1){
-  running.value=false
+function skip(count = 1) {
+  running.value = false
   return step(count)
 }
 function open(i: number) {
@@ -284,16 +331,18 @@ onUnmounted(() => clearInterval(timer))
       </div>
       <nav>
         <button
-          v-for="(n, i) in ['协同控制', '策略对比', '事件记录']"
+          v-for="(n, i) in panels"
           :key="n"
           :class="{ active: tab === i }"
           @click="navigate(i)"
         >
-          <component :is="[Layers, ChartNoAxesCombined, ListTree][i]" />{{ n }}
+          <component :is="[Layers, ChartNoAxesCombined, ListTree, Zap][i]" />{{
+            n
+          }}
         </button>
       </nav>
       <div class="row">
-        <span class="tag"><b /> 本地仿真</span
+        <span class="tag"><b /> {{ tab === 3 ? '设备模式' : '本地仿真' }}</span
         ><button class="icon" title="全屏演示" @click="full"><Expand /></button>
       </div>
     </div>
@@ -303,7 +352,8 @@ onUnmounted(() => clearInterval(timer))
       {{ error }} <button @click="restart">重新运行</button>
     </div>
     <template v-if="f && stats">
-      <div class="toolbar">
+      <Devices v-if="tab === 3" :modes="modes" />
+      <div v-else class="toolbar">
         <div>
           <h1>
             {{ ['双区域协同控制', '同场景策略对比', '系统事件记录'][tab] }}
@@ -388,11 +438,7 @@ onUnmounted(() => clearInterval(timer))
               <div class="track">
                 <i :style="{ width: (f.t / scene.duration) * 100 + '%' }" />
               </div>
-              <button
-                class="jump"
-                :disabled="done || busy"
-                @click="skip(10)"
-              >
+              <button class="jump" :disabled="done || busy" @click="skip(10)">
                 +10 分钟
               </button>
             </div>
@@ -474,6 +520,10 @@ onUnmounted(() => clearInterval(timer))
               </div>
             </section>
           </div>
+        </div>
+        <div v-if="suggestion" class="advice">
+          <Lightbulb />{{ suggestion
+          }}<button class="link" @click="navigate(2)">查看事件</button>
         </div>
         <div class="lower">
           <section class="panel graph">
@@ -601,12 +651,13 @@ onUnmounted(() => clearInterval(timer))
         <p>
           以下数值固定于版本
           {{
-            benchmark.meta.git_commit.slice(0, 7)
+            benchmark.metadata.commit.slice(0, 7)
           }}，不随上方控件变化。每种策略按
           {{ benchmark.scenarios.length }} 个测试场景、{{
-            benchmark.meta.seed.length
+            benchmark.metadata.environment_seeds.length
           }}
-          个环境种子等权平均。每种学习算法仅训练一份模型。
+          个环境种子等权平均。学习算法分别独立训练 5 次，每次 96 轮。±
+          表示训练种子间的样本标准差。
         </p>
         <div class="scroll">
           <table>
@@ -623,31 +674,60 @@ onUnmounted(() => clearInterval(timer))
             <tbody>
               <tr v-for="r in benchmark.results" :key="r.mode">
                 <td>{{ labels[r.mode] }}</td>
-                <td>{{ r.count }}</td>
-                <td>{{ r.energy_wh.toFixed(2) }} Wh</td>
-                <td>{{ pct(r.comfort_violation_rate) }}</td>
-                <td>{{ pct(r.light_deficit_rate) }}</td>
-                <td>{{ r.device_switches.toFixed(1) }}</td>
+                <td>{{ r.n }}</td>
+                <td>
+                  {{ r.energy_wh.mean.toFixed(2)
+                  }}{{
+                    r.energy_wh.sd === null
+                      ? ''
+                      : ' ± ' + r.energy_wh.sd.toFixed(2)
+                  }}
+                  Wh
+                </td>
+                <td>
+                  {{ pct(r.comfort_violation_rate.mean)
+                  }}{{
+                    r.comfort_violation_rate.sd === null
+                      ? ''
+                      : ' ± ' + pct(r.comfort_violation_rate.sd)
+                  }}
+                </td>
+                <td>
+                  {{ pct(r.light_deficit_rate.mean)
+                  }}{{
+                    r.light_deficit_rate.sd === null
+                      ? ''
+                      : ' ± ' + pct(r.light_deficit_rate.sd)
+                  }}
+                </td>
+                <td>{{ r.device_switches.mean.toFixed(1) }}</td>
               </tr>
             </tbody>
           </table>
         </div>
         <p>
           这批仿真中，QMIX
-          比独立规则更少出现体感越界，同时耗电更多、照度不足更频繁。暂不能据此宣称节能。
+          比独立规则更少出现体感越界，同时耗电更多、照度不足更频繁。暂不能据此宣称节能。局部神经网络移除了全局混合与团队奖励。去掉切换惩罚后，平均切换次数从
+          3.97 增至 7.53。
         </p>
       </section>
       <section v-if="tab === 2" class="panel details">
         <h2>最近 100 条事件</h2>
         <div class="event" v-for="e in events" :key="e.event_id">
           <small>{{ new Date(e.timestamp).toLocaleString() }}</small><span>{{
-            e.type
+            (e.source === 'device' ? '设备 · ' : '仿真 · ') + e.type
           }}</span
           >{{ e.message }}
         </div>
       </section>
       <footer>
-        栖衡　/　多智能体智能家居实验平台　 ·　数据由本地仿真器生成，未连接实物
+        栖衡　/　多智能体智能家居实验平台　 ·　{{
+          tab === 3
+            ? '指令由 MQTT 网关下发'
+            : tab === 2
+              ? '按事件来源区分仿真与设备'
+              : '数据由本地仿真器生成'
+        }}
       </footer>
     </template>
     <p v-else-if="!error">正在加载仿真环境…</p>
@@ -692,6 +772,32 @@ onUnmounted(() => clearInterval(timer))
           v-model.number="draft.bedroom"
           required
       /></label>
+      <label
+        >通风偏好<select v-model="draft.fan_mode">
+          <option value="auto">策略决定</option>
+          <option value="occupied">有人时开启</option>
+          <option value="off">保持关闭</option>
+        </select></label
+      >
+      <label
+        >仿真静音开始（第几分钟）<input
+          required
+          type="number"
+          min="0"
+          max="1439"
+          v-model.number="draft.quiet_start"
+      /></label>
+      <label
+        >仿真静音结束（第几分钟）<input
+          required
+          type="number"
+          min="0"
+          max="1440"
+          v-model.number="draft.quiet_end"
+      /></label>
+      <small
+        >起止相同表示不额外静音。接管操作不会改写偏好。照度与通风偏好也适用于实物单轮推理。</small
+      >
       <button class="primary">保存并重新运行</button>
     </form>
     <form v-else @submit.prevent="step(1, form)">
