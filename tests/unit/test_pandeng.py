@@ -92,3 +92,26 @@ def test_all_scenarios():
                 assert step["rooms"][1]["decision"] == "STALE_DATA"
             if step["fault"] == "manual":
                 assert step["rooms"][1]["level"] == 1
+
+
+def test_duplicate():
+    from simulator.episode import Episode
+
+    e = Episode("duplicate")
+    e.step()
+    assert e.duplicates == 1
+    old = e.actions["bedroom"]
+    e.deliver("bedroom", "0-bedroom", FULL)
+    assert e.actions["bedroom"] == old != FULL
+
+
+@pytest.mark.parametrize("key", ["normal_day", "sudden_occupancy", "hot_afternoon"])
+def test_off_is_not_rewarded(key):
+    from algorithms.interfaces import ActionWithReason
+    from simulator.episode import Episode
+
+    a, b = Episode(key), Episode(key)
+    for _ in range(a.scene.duration):
+        a.step()
+        b.step({r: ActionWithReason(r, OFF, "OFF") for r in b.obs})
+    assert a.reward > b.reward

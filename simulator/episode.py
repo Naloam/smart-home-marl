@@ -40,6 +40,8 @@ class Episode:
             raise ValueError("预算超出安全配置")
         self.safety.config = replace(self.safety.config, shared_power_limit_w=limit)
         self.obs = self.env.reset(seed)
+        self.last_commands = {}
+        self.duplicates = 0
         self.actions = {r: DeviceAction(o.light_level, o.fan_on) for r, o in self.obs.items()}
         self.manual = {}
         self.t = 0
@@ -47,6 +49,14 @@ class Episode:
         self.reward = 0.0
         self.peak = 0.0
         self.prepare()
+
+    def deliver(self, room, key, action):
+        """单步顺序仿真。相同编号只更新设备一次。"""
+        if self.last_commands.get(room) == key:
+            self.duplicates += 1
+            return
+        self.last_commands[room] = key
+        self.actions[room] = action
 
     def prepare(self):
         scene = self.scene
@@ -92,8 +102,15 @@ class Episode:
         if load > self.limit:
             raise RuntimeError("功率校验失败")
         self.peak = max(self.peak, load)
-        self.actions = actual
-        self.obs, rewards, _, _, _ = self.env.step(actual)
+        # 先释放负载，随后增载。离线回退由节点执行。
+        for r in sorted(actual, key=lambda r: power(actual[r]) - power(self.actions[r])):
+            if not decisions[r].approved or (r == room and fault == "timeout"):
+                continue
+            key = f"{self.t}-{r}"
+            self.deliver(r, key, actual[r])
+            if fault == "duplicate" and r == room:
+                self.deliver(r, key, actual[r])
+        self.obs, rewards, _, _, _ = self.env.step(self.actions)
         self.reward += sum(rewards.values())
         rows = []
         for r, a in actual.items():
@@ -164,6 +181,7 @@ class Episode:
         return dict(
             **self.env.metrics()["total"],
             peak=self.peak,
+            duplicates=self.duplicates,
             conflicts=self.conflicts,
             rejected=self.rejects,
             adjusted=self.interventions,

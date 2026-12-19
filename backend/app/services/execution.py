@@ -94,6 +94,25 @@ class Gateway:
                     if room not in self.states or stamp >= self.states[room][0]:
                         self.states[room] = (stamp, a)
                 elif msg.topic == topics.topic_for(topics.TELEMETRY, room):
+                    values = obj["sensors"]
+                    quality = obj["quality"]
+                    if not isinstance(quality, dict) or not isinstance(values, dict):
+                        return
+                    valid = (
+                        quality.get("valid") is True
+                        and quality.get("stale") is False
+                        and values.get("occupancy") in ("occupied", "unoccupied")
+                        and all(
+                            type(values.get(k)) in (int, float) and lo <= values[k] <= hi
+                            for k, lo, hi in (
+                                ("temperature_c", -40, 125),
+                                ("relative_humidity_pct", 0, 100),
+                                ("illuminance_lux", 0, 65535),
+                            )
+                        )
+                    )
+                    if not valid:
+                        obj["quality"] = {"valid": False}
                     if room not in self.telemetry or stamp >= self.telemetry[room][0]:
                         self.telemetry[room] = (stamp, obj)
         except (ValueError, KeyError, TypeError):
@@ -188,7 +207,7 @@ class Gateway:
                 self.pending, self.pending_room = key, room
                 self.ack = None
                 self.received.clear()
-            start = time.monotonic()
+            start = time.perf_counter()
             try:
                 for _ in range(2):
                     self.client.publish(topics.topic_for(topics.CMD, room), payload, qos=1)
@@ -202,7 +221,7 @@ class Gateway:
                         self.event(room, reason, key)
                         raise HTTPException(504 if self.ack is None else 409, reason)
                     self.states[room] = (utc(), target)
-                elapsed = round((time.monotonic() - start) * 1000, 2)
+                elapsed = round((time.perf_counter() - start) * 1000, 2)
                 self.event(room, "EXECUTED", f"{key} · {elapsed} ms")
                 return dict(
                     command_id=key,
