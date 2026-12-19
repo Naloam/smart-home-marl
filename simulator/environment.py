@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +58,7 @@ class EnvConfig:
         default_factory=lambda: {"living_room": 0.03, "bedroom": 0.04}
     )
     thermal_capacity_wh_per_k: Mapping[str, float] = field(
-        default_factory=lambda: {"living_room": 60.0, "bedroom": 35.0}
+        default_factory=lambda: {"living_room": 600.0, "bedroom": 360.0}
     )
     occupant_heat_w: float = 90.0
     fan_heat_fraction: float = 0.8
@@ -167,6 +167,13 @@ class SmartHomeEnv:
     ) -> None:
         self.config = config if config is not None else EnvConfig.from_files()
         self.scenario = scenario if scenario is not None else get_scenario("normal_day")
+        if config is None:
+            self.config = replace(
+                self.config,
+                target_illuminance_lux=dict(
+                    zip(self.config.room_ids, self.scenario.target, strict=True)
+                ),
+            )
         self.max_steps = max_steps
         self.quiet = False
         self._rng = random.Random()

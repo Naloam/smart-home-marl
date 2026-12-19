@@ -54,3 +54,41 @@ def test_dark_room_no_flicker():
         obs, *_ = env.step({r: policy.act(o).action for r, o in obs.items()})
     assert env.metrics()["total"]["device_switches"] <= 2
     assert env.metrics()["total"]["illuminance_deficit_steps"] == 0
+
+
+def test_frozen():
+    import hashlib
+
+    from simulator.scenarios import MANIFEST, get_scenario, list_scenarios
+
+    frozen = "f1a06b6b64015671399bebca17eaef482200e6b0115fb9132dfbca717bfd205b"
+    assert hashlib.sha256(MANIFEST.read_text("utf8").encode()).hexdigest() == frozen
+    assert len(list_scenarios()) == 22
+    assert {get_scenario(k).split for k in list_scenarios()} == {"train", "validation", "test"}
+
+
+def test_occupied_deficit():
+    from simulator.episode import Episode
+
+    ep = Episode("evening")
+    row = ep.step()
+    m = ep.metrics()
+    assert row["demand"] == 34 and row["load"] == 30
+    assert m["light_deficit_rate"] == 0.5
+    assert m["adjusted"] == m["conflicts"] == 1
+
+
+def test_all_scenarios():
+    from simulator.episode import Episode
+    from simulator.scenarios import list_scenarios
+
+    for key in list_scenarios():
+        e = Episode(key, limit=20)
+        for _ in range(e.scene.duration):
+            step = e.step()
+            assert step["load"] <= 20
+            if step["fault"] in ("missing", "stale", "abnormal"):
+                assert step["rooms"][1]["temp"] is None
+                assert step["rooms"][1]["decision"] == "STALE_DATA"
+            if step["fault"] == "manual":
+                assert step["rooms"][1]["level"] == 1

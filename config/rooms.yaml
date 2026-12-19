@@ -42,7 +42,7 @@ rooms:
 thermal_model:
   dt_seconds: 60
   wall_exchange_rate_per_hour: {living_room: 0.03, bedroom: 0.04}
-  thermal_capacity_wh_per_k: {living_room: 60.0, bedroom: 35.0}
+  thermal_capacity_wh_per_k: {living_room: 600.0, bedroom: 360.0}
   occupant_heat_w: 90.0
   fan_relief_c: 2.0  # 体感代理假设，非实测室温降幅
   fan_heat_fraction: 0.8
