@@ -111,9 +111,7 @@ def get_scenario(scenario_id: str) -> Scenario:
     try:
         return _REGISTRY[scenario_id]
     except KeyError as exc:
-        raise KeyError(
-            f"未知场景 ID: {scenario_id};可用场景: {sorted(_REGISTRY)}"
-        ) from exc
+        raise KeyError(f"未知场景 ID: {scenario_id};可用场景: {sorted(_REGISTRY)}") from exc
 
 
 def list_scenarios() -> list[str]:

@@ -58,6 +58,15 @@ class RoomObservation:
     illuminance_lux: float
     occupancy: bool
     step_index: int = 0
+    light_level: int = 0
+    fan_on: bool = False
+    target_lux: float | None = None
+    quiet: bool = False
+    lux_per_level: float = 120
+
+    @property
+    def ambient(self) -> float:
+        return max(0, self.illuminance_lux - self.light_level * self.lux_per_level)
 
 
 @dataclass

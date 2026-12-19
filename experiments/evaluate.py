@@ -66,7 +66,7 @@ def _run_scenario(
     done = False
     while not done:
         candidates = {room: policy.act(obs) for room, obs in observations.items()}
-        decisions = supervisor.evaluate(candidates, SafetyContext())
+        decisions = supervisor.evaluate(candidates, SafetyContext(current=applied))
         for room, decision in decisions.items():
             events_sink.write(
                 json.dumps(
