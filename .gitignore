@@ -53,3 +53,5 @@ Thumbs.db
 
 # ---- 本地私有工作文档(不进入仓库,但保留 docs 目录其他内容) ----
 docs/AGENT_BOOTSTRAP_PROMPT.md
+
+firmware/room_node/src/local.h

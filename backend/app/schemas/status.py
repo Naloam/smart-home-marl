@@ -25,6 +25,7 @@ class RoomStatusResponse(BaseModel):
     light_level: int = Field(ge=0, le=3)
     fan_on: bool
     data_source: DataSource
+    measured_power_w: float | None = None
     last_updated: str = Field(description="ISO 8601 UTC 时间戳")
 
 
@@ -42,4 +43,4 @@ class EventResponse(BaseModel):
     type: str
     reason_code: str | None = None
     message: str
-    source: DataSource | Literal["system"]
+    source: DataSource | Literal["system", "simulator"]

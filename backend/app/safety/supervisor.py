@@ -6,7 +6,7 @@
 1. 人工接管:`manual_override_rooms` 中的房间拒绝一切自动动作;
 2. 数据有效性:观测年龄超过 `data_max_age_seconds` 的房间拒绝自动动作;
 3. 动作合法性:灯光档位 ∈ allowed_light_levels;fan_on 必须是布尔;
-4. 共享功率:按固定房间顺序累计已批准动作的功率,超出
+4. 共享功率:从已执行功率开始，先处理降载，再按房间顺序批准增载,超出
    `shared_power_limit_w` 的房间被拒绝(先到先得,顺序固定保证可复现)。
 
 每次拒绝都返回明确的 `reason_code` 与说明;本模块不做"降级修改动作",
@@ -56,9 +56,7 @@ class SafetyConfig:
             allowed_light_levels=tuple(int(level) for level in raw["allowed_light_levels"]),
             data_max_age_seconds=float(raw["data_max_age_seconds"]),
             shared_power_limit_w=float(raw["shared_power_limit_w"]),
-            light_power_w={
-                int(level): float(w) for level, w in device_power["light"].items()
-            },
+            light_power_w={int(level): float(w) for level, w in device_power["light"].items()},
             fan_power_w=float(device_power["fan_on"]),
         )
 
@@ -67,6 +65,7 @@ class SafetyConfig:
 class SafetyContext:
     """一次联合评估的运行时上下文。"""
 
+    current: Mapping[str, DeviceAction] = field(default_factory=dict)
     manual_override_rooms: frozenset[str] = frozenset()
     data_age_seconds: Mapping[str, float] = field(default_factory=dict)
 
@@ -107,28 +106,36 @@ class SafetySupervisor:
             )
 
         decisions: dict[str, SafetyDecision] = {}
-        approved_power = 0.0
-        for room_id in self.config.room_ids:  # 固定顺序,保证功率裁决可复现
-            if room_id not in actions:
+        current = context.current
+        if current and set(current) != set(self.config.room_ids):
+            raise InvalidActionError("运行中必须提供全部房间的已执行状态")
+        for old in current.values():
+            old.validate()
+        power = {r: self.power_of(current[r]) if current else 0 for r in self.config.room_ids}
+        total = sum(power.values())
+        increases = {}
+        for room in self.config.room_ids:
+            if room not in actions:
                 continue
-            action = self._coerce(room_id, actions[room_id])
-            decision = self._check_single(room_id, action, context)
+            decision = self._check_single(room, self._coerce(room, actions[room]), context)
+            decisions[room] = decision
             if decision.approved:
-                total = approved_power + decision.power_w
-                if total > self.config.shared_power_limit_w + 1e-9:
-                    decision = SafetyDecision(
-                        room_id=room_id,
-                        approved=False,
-                        reason_code=REASON_SHARED_POWER,
-                        message=(
-                            f"联合功率 {total:.1f}W 超过共享上限 "
-                            f"{self.config.shared_power_limit_w}W,该房间动作被拒绝"
-                        ),
-                        power_w=decision.power_w,
-                    )
+                delta = decision.power_w - power[room]
+                if delta <= 0:
+                    total += delta
                 else:
-                    approved_power = total
-            decisions[room_id] = decision
+                    increases[room] = delta
+        for room, delta in increases.items():
+            if total + delta > self.config.shared_power_limit_w + 1e-9:
+                decisions[room] = SafetyDecision(
+                    room,
+                    False,
+                    REASON_SHARED_POWER,
+                    f"总计 {total + delta:g} W，超过 {self.config.shared_power_limit_w:g} W",
+                    decisions[room].power_w,
+                )
+            else:
+                total += delta
         return decisions
 
     # ------------------------------------------------------------- 内部实现
@@ -155,7 +162,7 @@ class SafetySupervisor:
                 power_w=self.power_of(action),
             )
         light_valid = (
-            not isinstance(action.light_level, bool)
+            type(action.light_level) is int
             and action.light_level in self.config.allowed_light_levels
         )
         if not light_valid:

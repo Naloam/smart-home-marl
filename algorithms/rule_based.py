@@ -8,7 +8,7 @@
 
 1. 无人(`occupancy=False`):灯 0 档、风机关 — `ROOM_UNOCCUPIED`;
 2. 有人且照度不足:按缺口开灯 — `LOW_ILLUMINANCE`;
-   缺口 = 目标照度 - 当前照度;档位 = 1(缺口 ≤120)/ 2(≤240)/ 3(>240);
+   缺口 = 目标照度 - 估计自然光;档位 = 1(缺口 ≤120)/ 2(≤240)/ 3(>240);
 3. 有人且照度足够:灯 0 档 — `ILLUMINANCE_SUFFICIENT`;
 4. 有人且温度 > 舒适上限:风扇开 — `HIGH_TEMPERATURE`,否则关 — `TEMPERATURE_OK`。
 """
@@ -29,15 +29,12 @@ class RuleBasedConfig:
         default_factory=lambda: {"living_room": 300.0, "bedroom": 200.0}
     )
     comfort_temperature_max_c: float = 28.0
-    # 照度缺口(目标-当前)到灯光档位的映射边界
-    light_step1_gap_lux: float = 120.0
-    light_step2_gap_lux: float = 240.0
 
 
 class RuleBasedPolicy(Policy):
     """固定规则基线策略,无状态,可被多个房间共享。"""
 
-    version = "baseline-rule-v1"
+    version = "baseline-rule-v2"
 
     def __init__(self, config: RuleBasedConfig | None = None) -> None:
         self.config = config if config is not None else RuleBasedConfig()
@@ -62,11 +59,12 @@ class RuleBasedPolicy(Policy):
             )
 
         # 灯光:按照度缺口升档
-        gap = target_lux - observation.illuminance_lux
+        target_lux = observation.target_lux or target_lux
+        gap = target_lux - observation.ambient
         if gap > 0:
-            if gap > cfg.light_step2_gap_lux:
+            if gap > 2 * observation.lux_per_level:
                 light_level = 3
-            elif gap > cfg.light_step1_gap_lux:
+            elif gap > observation.lux_per_level:
                 light_level = 2
             else:
                 light_level = 1
@@ -76,7 +74,14 @@ class RuleBasedPolicy(Policy):
             light_reason = "ILLUMINANCE_SUFFICIENT"
 
         # 风扇:温度超过舒适上限
-        fan_on = observation.temperature_c > cfg.comfort_temperature_max_c
+        # 降档后留出噪声裕量，避免在阈值附近反复切换
+        if (
+            light_level < observation.light_level
+            and gap > light_level * observation.lux_per_level - 16
+        ):
+            light_level = min(observation.light_level, light_level + 1)
+        limit = cfg.comfort_temperature_max_c - (0.6 if observation.fan_on else 0)
+        fan_on = not observation.quiet and observation.temperature_c > limit
         fan_reason = "HIGH_TEMPERATURE" if fan_on else "TEMPERATURE_OK"
 
         # 主原因:照明优先于通风(与 reason_code 清单顺序一致)

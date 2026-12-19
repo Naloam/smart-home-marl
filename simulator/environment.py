@@ -7,8 +7,8 @@
 - 湿度向室外湿度缓慢收敛并叠加小扰动;
 - 照度 = 场景环境照度 + 灯光档位贡献 + 测量噪声,上限 1000 lux;
 - 人体占用由场景调度决定,不受动作影响;
-- 能耗按设备功率对时间积分;舒适度违约 = 有人且温度超出舒适区间的时间步;
-- 奖励(每房间每步)= -w_energy*(功率W/10) - w_comfort*违约 - w_switch*切换次数。
+- 能耗按设备功率对时间积分;舒适度违约 = 有人且体感温度超出舒适区间的时间步;
+- 奖励计入能耗、体感越界幅度、照度缺口、静音和切换代价。
 
 确定性:相同 (配置, 场景, seed) 得到完全相同的轨迹;所有扰动均取自同一个
 以 reset(seed) 初始化的 random.Random 实例,且遍历房间的顺序固定。
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import random
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -58,17 +58,18 @@ class EnvConfig:
         default_factory=lambda: {"living_room": 0.03, "bedroom": 0.04}
     )
     thermal_capacity_wh_per_k: Mapping[str, float] = field(
-        default_factory=lambda: {"living_room": 60.0, "bedroom": 35.0}
+        default_factory=lambda: {"living_room": 600.0, "bedroom": 360.0}
     )
     occupant_heat_w: float = 90.0
     fan_heat_fraction: float = 0.8
+    fan_relief_c: float = 2.0
     illuminance_lux_per_level: float = 120.0
     illuminance_noise_lux: float = 5.0
     max_lux: float = 1000.0
     temperature_noise_c: float = 0.01
     humidity_noise_pct: float = 0.05
     reward_weights: Mapping[str, float] = field(
-        default_factory=lambda: {"energy": 1.0, "comfort": 5.0, "switch": 0.5}
+        default_factory=lambda: {"energy": 1.0, "comfort": 5.0, "switch": 0.5, "light": 6.0}
     )
 
     @classmethod
@@ -109,6 +110,7 @@ class EnvConfig:
                 k: float(v) for k, v in thermal["thermal_capacity_wh_per_k"].items()
             },
             occupant_heat_w=float(thermal["occupant_heat_w"]),
+            fan_relief_c=float(thermal["fan_relief_c"]),
             fan_heat_fraction=float(thermal["fan_heat_fraction"]),
             illuminance_lux_per_level=float(illu["light_contribution_lux_per_level"]),
             illuminance_noise_lux=float(illu["measurement_noise_lux"]),
@@ -117,6 +119,7 @@ class EnvConfig:
                 "energy": float(weights["energy"]),
                 "comfort": float(weights["comfort"]),
                 "switch": float(weights["switch"]),
+                "light": float(weights["light"]),
             },
         )
 
@@ -125,6 +128,9 @@ class EnvConfig:
 class RoomMetrics:
     """单房间累计指标。"""
 
+    occupied_steps: int = 0
+    comfort_gap_c: float = 0
+    light_gap_lux: float = 0
     energy_wh: float = 0.0
     comfort_violation_steps: int = 0
     illuminance_deficit_steps: int = 0
@@ -132,6 +138,9 @@ class RoomMetrics:
 
     def as_dict(self) -> dict[str, float]:
         return {
+            "occupied_steps": self.occupied_steps,
+            "comfort_gap_c": round(self.comfort_gap_c, 6),
+            "light_gap_lux": round(self.light_gap_lux, 6),
             "energy_wh": round(self.energy_wh, 6),
             "comfort_violation_steps": self.comfort_violation_steps,
             "illuminance_deficit_steps": self.illuminance_deficit_steps,
@@ -158,7 +167,15 @@ class SmartHomeEnv:
     ) -> None:
         self.config = config if config is not None else EnvConfig.from_files()
         self.scenario = scenario if scenario is not None else get_scenario("normal_day")
+        if config is None:
+            self.config = replace(
+                self.config,
+                target_illuminance_lux=dict(
+                    zip(self.config.room_ids, self.scenario.target, strict=True)
+                ),
+            )
         self.max_steps = max_steps
+        self.quiet = False
         self._rng = random.Random()
         self._step_index = 0
         self._states: dict[str, RoomSimState] = {}
@@ -248,10 +265,9 @@ class SmartHomeEnv:
             )
 
             # --- 湿度:向室外缓慢收敛 + 噪声 ---
-            state.relative_humidity_pct += (
-                0.6 * (h_out - state.relative_humidity_pct) * dt_h
-                + self._rng.gauss(0, self.config.humidity_noise_pct)
-            )
+            state.relative_humidity_pct += 0.6 * (
+                h_out - state.relative_humidity_pct
+            ) * dt_h + self._rng.gauss(0, self.config.humidity_noise_pct)
             state.relative_humidity_pct = min(100.0, max(0.0, state.relative_humidity_pct))
 
             # --- 照度:环境光 + 灯光贡献 + 测量噪声 ---
@@ -263,14 +279,23 @@ class SmartHomeEnv:
             metrics.energy_wh += power_w * dt_h
             metrics.device_switches += switches
             t_min, t_max = self.config.comfort_c[room_id]
-            comfort_violation = occupancy and not (t_min <= state.temperature_c <= t_max)
+            felt = state.temperature_c - self.config.fan_relief_c * action.fan_on
+            gap = max(0, felt - t_max, t_min - felt) if occupancy else 0
+            target = self.config.target_illuminance_lux[room_id]
+            deficit = max(0, target - state.illuminance_lux) if occupancy else 0
+            metrics.occupied_steps += int(occupancy)
+            metrics.comfort_gap_c += gap
+            metrics.light_gap_lux += deficit
+            comfort_violation = gap > 0
             if comfort_violation:
                 metrics.comfort_violation_steps += 1
-            if occupancy and state.illuminance_lux < self.config.target_illuminance_lux[room_id]:
+            if deficit:
                 metrics.illuminance_deficit_steps += 1
             rewards[room_id] = (
                 -w["energy"] * (power_w / 10.0)
-                - w["comfort"] * (1.0 if comfort_violation else 0.0)
+                - w["comfort"] * gap
+                - w["light"] * deficit / target
+                - 3 * (action.fan_on and self.quiet)
                 - w["switch"] * switches
             )
 
@@ -292,6 +317,10 @@ class SmartHomeEnv:
             key: round(sum(room[key] for room in per_room.values()), 6)
             for key in next(iter(per_room.values()))
         }
+        for row in [total, *per_room.values()]:
+            n = row["occupied_steps"]
+            row["comfort_violation_rate"] = row["comfort_violation_steps"] / n if n else None
+            row["light_deficit_rate"] = row["illuminance_deficit_steps"] / n if n else None
         return {
             "scenario_id": self.scenario.scenario_id,
             "steps": self._step_index,
@@ -308,9 +337,7 @@ class SmartHomeEnv:
             raise InvalidActionError(f"actions 必须是映射,得到 {type(actions).__name__}")
         unknown = set(actions) - set(self.room_ids)
         if unknown:
-            raise InvalidActionError(
-                f"未知房间: {sorted(unknown)};合法房间: {list(self.room_ids)}"
-            )
+            raise InvalidActionError(f"未知房间: {sorted(unknown)};合法房间: {list(self.room_ids)}")
         missing = set(self.room_ids) - set(actions)
         if missing:
             raise InvalidActionError(f"缺少房间动作: {sorted(missing)}")
@@ -346,10 +373,15 @@ class SmartHomeEnv:
             state = self._states[room_id]
             observations[room_id] = RoomObservation(
                 room_id=room_id,
-                temperature_c=round(state.temperature_c, 4),
+                temperature_c=state.temperature_c,
                 relative_humidity_pct=round(state.relative_humidity_pct, 4),
                 illuminance_lux=round(state.illuminance_lux, 2),
                 occupancy=self.scenario.occupancy(room_id, t),
                 step_index=t,
+                light_level=state.light_level,
+                fan_on=state.fan_on,
+                target_lux=self.config.target_illuminance_lux[room_id],
+                quiet=self.quiet,
+                lux_per_level=self.config.illuminance_lux_per_level,
             )
         return observations

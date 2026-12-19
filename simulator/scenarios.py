@@ -1,7 +1,7 @@
 """预定义场景:初始状态、占用调度与室外扰动序列。
 
 每个场景有唯一 `scenario_id`;场景集合的扩充需要升版本并在
-`docs/experiment_protocol.md` 登记。当前为首批 3 个示例场景,
+`docs/experiment_protocol.md` 登记。保留首批 3 个场景生成器,
 完整 20 组场景集见实验协议(G1 任务)。
 """
 
@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+import yaml
+
+from simulator.state import ROOM_IDS
 
 
 def _daily_sun(t_minutes: int) -> float:
@@ -37,7 +42,14 @@ class Scenario:
     outdoor_temperature_c: Callable[[int], float]
     outdoor_humidity_pct: Callable[[int], float]
     ambient_illuminance_lux: Callable[[int], float]
-    scenario_set_version: str = "v0"
+    scenario_set_version: str = "v1"
+    title: str = ""
+    duration: int = 120
+    split: str = "train"
+    target: tuple = (300, 200)
+    fault: tuple = ("", 0, 0)
+    quiet: tuple = (0, 0)
+    change: tuple = ()
     notes: tuple[str, ...] = field(default_factory=tuple)
 
     def occupancy(self, room_id: str, step: int) -> bool:
@@ -87,7 +99,7 @@ def _hot_afternoon() -> Scenario:
     occupied = [True] * steps
     return Scenario(
         scenario_id="hot_afternoon",
-        description="午后高温,两房间均有人(考察风扇降温与舒适度违约)",
+        description="午后高温,两房间均有人(考察风扇体感与舒适度违约)",
         initial={
             "living_room": {"temperature_c": 29.0, "relative_humidity_pct": 58.0},
             "bedroom": {"temperature_c": 28.5, "relative_humidity_pct": 60.0},
@@ -100,10 +112,56 @@ def _hot_afternoon() -> Scenario:
     )
 
 
-_REGISTRY: dict[str, Scenario] = {
+_BASE: dict[str, Scenario] = {
     scenario.scenario_id: scenario
     for scenario in (_normal_day(), _sudden_occupancy(), _hot_afternoon())
 }
+
+
+MANIFEST = Path(__file__).resolve().parents[1] / "experiments/configs/scenarios_v1.yaml"
+
+
+def _build(key, spec, version):
+    if "base" in spec:
+        base = _BASE[spec["base"]]
+    else:
+        temp = spec.get("temp", [26, 26])
+        plan = spec.get("plan", [[0, 1, 1, 25, 26]])
+
+        def at(t):
+            return next(row for row in reversed(plan) if t >= row[0])
+
+        base = Scenario(
+            scenario_id=key,
+            description=spec["focus"],
+            initial={
+                r: {"temperature_c": temp[i], "relative_humidity_pct": 52 + i * 4}
+                for i, r in enumerate(ROOM_IDS)
+            },
+            occupancy_schedule={
+                r: [bool(at(t)[i + 1]) for t in range(spec.get("duration", 120))]
+                for i, r in enumerate(ROOM_IDS)
+            },
+            outdoor_temperature_c=lambda t: at(t)[4],
+            outdoor_humidity_pct=lambda t: 60,
+            ambient_illuminance_lux=lambda t: at(t)[3],
+        )
+    return replace(
+        base,
+        scenario_set_version=version,
+        title=spec["title"],
+        split=spec["split"],
+        duration=spec.get("duration", 120),
+        notes=(spec["focus"],),
+        target=tuple(spec.get("target", [300, 200])),
+        fault=tuple(spec.get("fault", ["", 0, 0])),
+        quiet=tuple(spec.get("quiet", [0, 0])),
+        change=tuple(spec.get("change", [])),
+    )
+
+
+_catalog = yaml.safe_load(MANIFEST.read_text(encoding="utf8"))
+_REGISTRY = {k: _build(k, v, _catalog["version"]) for k, v in _catalog["scenarios"].items()}
 
 
 def get_scenario(scenario_id: str) -> Scenario:
@@ -111,9 +169,7 @@ def get_scenario(scenario_id: str) -> Scenario:
     try:
         return _REGISTRY[scenario_id]
     except KeyError as exc:
-        raise KeyError(
-            f"未知场景 ID: {scenario_id};可用场景: {sorted(_REGISTRY)}"
-        ) from exc
+        raise KeyError(f"未知场景 ID: {scenario_id};可用场景: {sorted(_REGISTRY)}") from exc
 
 
 def list_scenarios() -> list[str]:

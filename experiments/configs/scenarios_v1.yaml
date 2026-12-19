@@ -1,0 +1,32 @@
+version: v1
+# 时间单位为分钟。plan 为 [起始分钟, 客厅有人, 卧室有人, 自然光 lx, 室外 °C]。
+# fault 为 [故障类型, 起始分钟, 结束分钟(不含)]，注入到卧室。
+scenarios:
+  evening:
+    title: 晚间用电高峰
+    focus: 双区满载与降档分配
+    split: train
+    temp: [29.3, 29.1]
+    target: [330, 300]
+    plan: [[0,1,1,25,31],[18,0,1,30,31],[28,1,1,40,30],[48,1,1,165,30],[68,1,1,30,30],[100,0,1,10,29]]
+  normal_day: {title: 晴天日常, focus: 全天能耗, split: train, duration: 1440, base: normal_day}
+  sudden_occupancy: {title: 傍晚归家, focus: 到家响应, split: train, duration: 240, base: sudden_occupancy}
+  hot_afternoon: {title: 高温午后, focus: 风扇体感改善, split: train, duration: 360, base: hot_afternoon}
+  morning: {title: 清晨起居, focus: 日照渐强, split: train, plan: [[0,0,1,30,22],[30,1,0,150,23],[70,1,0,320,25]]}
+  cloudy: {title: 云层遮挡, focus: 照度突变, split: train, plan: [[0,1,1,500,26],[12,1,1,35,26],[60,1,1,400,26]]}
+  away: {title: 全员离家, focus: 空置能耗, split: train, plan: [[0,1,1,60,27],[20,0,0,20,26],[90,1,0,20,25]]}
+  reading: {title: 双人阅读, focus: 目标照度调整, split: train, target: [360,320], change: [45,200,180]}
+  quiet: {title: 夜间静音, focus: 静音与体感, split: train, temp: [29,29], quiet: [15,90]}
+  heat: {title: 室外升温, focus: 热扰动, split: train, temp: [27.5,27.5], plan: [[0,1,1,250,25],[20,1,1,250,38]]}
+  boundary: {title: 临界用电, focus: 恰好达到上限, split: validation, temp: [29,29], target: [330,225]}
+  motion: {title: 跨区移动, focus: 设备切换, split: validation, plan: [[0,1,0,60,26],[15,0,1,55,27],[40,1,0,45,26],[70,0,1,35,25]]}
+  stale: {title: 数据过期, focus: 禁止自动动作, split: validation, fault: [stale,5,30]}
+  offline: {title: 节点离线, focus: 本地保守回退, split: validation, fault: [offline,8,40]}
+  manual: {title: 人工优先, focus: 接管与恢复, split: validation, fault: [manual,4,35]}
+  rain: {title: 雨夜满载, focus: 需求冲突, split: test, temp: [29.6,29.7], target: [325,320], plan: [[0,1,1,10,30],[25,0,1,30,29],[45,1,1,15,28]]}
+  missing: {title: 传感缺测, focus: 无有效读数, split: test, fault: [missing,12,42]}
+  abnormal: {title: 读数异常, focus: 无效数据隔离, split: test, fault: [abnormal,14,47]}
+  disconnect: {title: 消息中断, focus: 断线恢复, split: test, fault: [disconnect,7,23]}
+  timeout: {title: 回执超时, focus: 命令未确认, split: test, fault: [timeout,0,15]}
+  duplicate: {title: 重复命令, focus: 重放去重, split: test, fault: [duplicate,0,15]}
+  study: {title: 夜间自习, focus: 高照度需求与安静时段, split: test, temp: [28.8,29.5], target: [350,340], quiet: [55,100], plan: [[0,1,1,20,28],[30,1,1,150,28],[50,1,1,15,26]]}
