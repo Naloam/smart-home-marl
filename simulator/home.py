@@ -37,6 +37,7 @@ class Room(Strict):
     manual: Action | None = None
     node: Literal["living_room", "bedroom"] | None = None
     member: str | None = None
+    deficit: float = Field(default=0, ge=0, le=10, allow_inf_nan=False)
     previous: Action | None = None
 
     @model_validator(mode="after")
@@ -64,7 +65,7 @@ class Room(Strict):
 class Home(Strict):
     rooms: list[Room] = Field(min_length=1, max_length=12)
     budget: int = Field(ge=1, le=600)
-    policy: Literal["rule", "vdn", "temporal"] = "rule"
+    policy: Literal["rule", "vdn", "temporal", "fair"] = "rule"
     scene: Literal["日常", "回家", "阅读", "观影", "睡眠", "离家"] = "日常"
     members: list[Member] = Field(default_factory=list, max_length=8)
     minute: int = Field(ge=0, lt=1440, default=1080)

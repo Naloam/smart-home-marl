@@ -17,6 +17,7 @@ import {
   Trash2,
   ChevronRight,
 } from 'lucide-vue-next'
+import HomeLab from './HomeLab.vue'
 import RoomDrawing from './RoomDrawing.vue'
 import Family, { type Member } from './Family.vue'
 import { House, DoorOpen, BookOpen, Film, Moon, LogOut } from 'lucide-vue-next'
@@ -29,11 +30,13 @@ const scenes = [
   ['离家', LogOut, '关闭所有自动控制的设备'],
 ] as const
 const policies: Record<string, string> = {
+  fair: '公平协同',
   rule: '共享规则',
   vdn: '共享价值网络',
   temporal: '长期回报策略',
 }
 const family = ref<InstanceType<typeof Family>>()
+const labOpen = ref(false)
 const editingMembers = ref(false)
 type Action = { level: number; fan: boolean }
 type Room = {
@@ -64,6 +67,7 @@ type Home = {
   daylight: boolean
 }
 type Result = {
+  service: number | null
   explanation: string
   occupied: boolean
   target: number
@@ -243,6 +247,7 @@ onMounted(() => {
       !document.hidden &&
       !busy.value &&
       !editingMembers.value &&
+      !labOpen.value &&
       !editor.value?.open &&
       !choose.value?.open
     )
@@ -465,10 +470,17 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
               change({ policy: ($event.target as HTMLSelectElement).value })
             "
           >
+            <option value="fair">公平协同</option>
             <option value="rule">共享规则</option>
             <option value="temporal">长期回报策略</option>
             <option value="vdn">共享价值网络 · 实验</option>
           </select>
+          <HomeLab
+            :home="home"
+            :disabled="busy || !!fixed"
+            :policies="policies"
+            @opened="labOpen = $event"
+          />
           <Family
             ref="family"
             :members="home.members"
@@ -663,7 +675,10 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
               }}
               · 通风阈值 {{ result.threshold }}°C
             </p>
-            <p class="explain">{{ result.explanation }}</p>
+            <p class="explain">{{ result.explanation }}
+            <strong v-if="home.policy === 'fair' && result.service != null">
+              本区满足率 {{ (result.service * 100).toFixed(1) }}%
+            </strong></p>
             <div v-if="current.light_w" class="between">
               <span><Lightbulb />照明</span>申请 {{ result.requested.level }} 档
               → {{ result.action.level }} 档
