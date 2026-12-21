@@ -149,7 +149,7 @@ function download() {
       <template v-if="report">
         <h3>{{ report.minutes }} 分钟 · {{ report.budget }} W
           {{ report.stress ? ' / 中间三分之一时段减半' : ' / 恒定预算' }}</h3>
-        <p>四份独立快照，共用起点和日照，历史缺口清零。各策略只接收自己的执行结果。</p>
+        <p>四份独立快照，共用起点和日照，历史缺口清零。各策略只接收自己的执行结果。导出的户型含成员昵称与偏好。</p>
         <div class="scroll">
           <table>
             <thead><tr><th>策略</th><th>最低房间均值</th><th>全屋均值</th>
@@ -172,7 +172,7 @@ function download() {
           <span>{{ percent(report.runs.rule.rooms[room.id]) }} / {{ percent(report.runs.fair.rooms[room.id]) }}</span>
         </div>
         <h3>现在多给 {{ report.extra }} W，谁的设备会变化？</h3>
-        <p>以公平协同从起点重新分配，实际用量 {{ report.before }} → {{ report.after }} W。只做单步预演。</p>
+        <p>以公平协同从起点清零历史缺口后重新分配，实际用量 {{ report.before }} → {{ report.after }} W。只做单步预演。</p>
         <div class="scroll">
           <table>
             <thead><tr><th>房间</th><th>功率 W</th><th>照度 lx</th><th>风扇</th></tr></thead>
