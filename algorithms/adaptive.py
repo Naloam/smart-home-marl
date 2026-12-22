@@ -98,7 +98,7 @@ def explain(home, room, requested, action):
         notes.append("未安装可控设备")
     if requested != action:
         freed = room.watts(requested) - room.watts(action)
-        notes.append(f"全屋预算 {home.budget} W，按优先级和收益调低 {freed} W")
+        notes.append(f"全屋预算 {home.budget} W，综合调度后调低 {freed} W")
     if home.policy == "fair":
         notes.append(f"先保障最低满足率，再按优先级与历史缺口 {room.deficit:.2f} 分配")
     if home.policy == "temporal":
@@ -117,27 +117,30 @@ def allocate(rooms, requests, budget, locked, values=None, *, fair=False, sleep=
     fixed = sum(r.watts(requests[r.id]) for r in rooms if r.id in locked)
     if fixed > budget:
         raise OverBudget(f"手动与实物负载共 {fixed} W，超过预算，请提高预算或解除接管")
-    if sum(r.watts(requests[r.id]) for r in rooms) <= budget:
+    if not fair and sum(r.watts(requests[r.id]) for r in rooms) <= budget:
         return requests
+    active = sorted((r for r in rooms if r.id not in locked), key=lambda r: r.id)
+    choices = {
+        r.id: [
+            a
+            for a in candidates(r)
+            if a.level <= requests[r.id].level and a.fan <= requests[r.id].fan
+        ]
+        for r in active
+    }
     ratings = {}
     if fair:
-        for r in rooms:
-            if r.id in locked:
-                continue
-            want = requests[r.id]
+        for r in active:
             ratings[r.id] = {}
-            for a in candidates(r):
-                if a.level <= want.level and a.fan <= want.fan:
-                    score = service(r, a, sleep)
-                    ratings[r.id][a.level, a.fan, r.watts(a)] = 1.0 if score is None else score
+            for a in choices[r.id]:
+                score = service(r, a, sleep)
+                ratings[r.id][a.level, a.fan, r.watts(a)] = 1.0 if score is None else score
     floor = minimum_service(ratings, budget - fixed)
     frontier = {0: (0.0, ())}
-    for r in sorted((r for r in rooms if r.id not in locked), key=lambda r: r.id):
-        want = requests[r.id]
+    for r in active:
+        old = r.previous or Action(level=0, fan=False)
         options = []
-        for a in candidates(r):
-            if a.level > want.level or a.fan > want.fan:
-                continue
+        for a in choices[r.id]:
             watts = r.watts(a)
             gain = values[r.id][a.level, a.fan] if values and r.id in values else utility(r, a)
             if fair:
@@ -145,8 +148,7 @@ def allocate(rooms, requests, budget, locked, values=None, *, fair=False, sleep=
                 if score < floor:
                     continue
                 gain += 0.6 * r.deficit * score
-                if r.previous:
-                    gain -= 0.12 * ((r.previous.level != a.level) + (r.previous.fan != a.fan))
+                gain -= 0.12 * ((old.level != a.level) + (old.fan != a.fan))
             options.append((watts, gain, a))
         nxt = {}
         for used, (score, path) in frontier.items():
@@ -183,8 +185,13 @@ def plan(home: Home, devices=None, *, table=None):
             continue
         locked.add(r.id)
     actions = allocate(
-        home.rooms, requests, home.budget, locked, values,
-        fair=home.policy == "fair", sleep=home.scene == "睡眠",
+        home.rooms,
+        requests,
+        home.budget,
+        locked,
+        values,
+        fair=home.policy == "fair",
+        sleep=home.scene == "睡眠",
     )
     results = []
     for r in home.rooms:
@@ -196,6 +203,8 @@ def plan(home: Home, devices=None, *, table=None):
             if r.node
             else "手动锁定"
             if r.manual
+            else "协同降档"
+            if a != want and home.policy == "fair"
             else "预算降档"
             if a != want
             else "无人待机"

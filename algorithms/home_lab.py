@@ -1,5 +1,6 @@
 """Matched, independent v2 policy rollouts and one-step budget counterfactuals."""
 
+from collections.abc import Iterable
 from statistics import mean
 
 from algorithms.adaptive import plan
@@ -7,7 +8,9 @@ from algorithms.fairness import feedback
 from simulator.home import Home, advance
 
 
-def summary(history, watt_minutes, switches, peak, trace):
+def summary(
+    history: dict[str, list[float]], watt_minutes: int, switches: int, peak: int, trace: list[int]
+) -> dict:
     averages = [mean(values) for values in history.values() if values]
     squares = sum(v * v for v in averages)
     return {
@@ -22,7 +25,7 @@ def summary(history, watt_minutes, switches, peak, trace):
     }
 
 
-def rollout(source, policy, minutes, stress):
+def rollout(source: Home, policy: str, minutes: int, stress: bool) -> dict:
     home = source.model_copy(deep=True)
     home.policy = policy
     for room in home.rooms:
@@ -38,7 +41,7 @@ def rollout(source, policy, minutes, stress):
     return evaluate(frames())
 
 
-def evaluate(frames, *, compensate=True):
+def evaluate(frames: Iterable[Home], *, compensate: bool = True) -> dict:
     """Frames update one persistent home in place, including action and deficit feedback."""
     history = {}
     energy = switches = peak = 0
@@ -64,7 +67,7 @@ def evaluate(frames, *, compensate=True):
     return summary(history, energy, switches, peak, trace)
 
 
-def compare(home: Home, minutes=30, extra=5, stress=False):
+def compare(home: Home, minutes: int = 30, extra: int = 5, stress: bool = False) -> dict:
     if any(r.node for r in home.rooms):
         raise ValueError("实验仅接受纯仿真户型，请先解除实物映射")
     if home.budget + extra > 600:
@@ -81,11 +84,18 @@ def compare(home: Home, minutes=30, extra=5, stress=False):
     after = plan(snapshot)
     changes = []
     for room, a, b in zip(home.rooms, before["results"], after["results"], strict=True):
-        changes.append(dict(
-            id=room.id, name=room.name, before=a["watts"], after=b["watts"],
-            old_lux=a["lux"], new_lux=b["lux"], old_fan=a["action"].fan,
-            new_fan=b["action"].fan,
-        ))
+        changes.append(
+            dict(
+                id=room.id,
+                name=room.name,
+                before=a["watts"],
+                after=b["watts"],
+                old_lux=a["lux"],
+                new_lux=b["lux"],
+                old_fan=a["action"].fan,
+                new_fan=b["action"].fan,
+            )
+        )
     return {
         "minutes": minutes,
         "stress": stress,

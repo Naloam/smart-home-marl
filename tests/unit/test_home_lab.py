@@ -7,6 +7,30 @@ from algorithms.shift import schedule
 from simulator.home import Action, Home, example, template
 
 
+def test_spare_budget_still_optimizes_second_objective():
+    h = template(2)
+    h.policy, h.budget = "fair", 6
+    a, b = h.rooms
+    a.light_w, a.temp, a.area, a.target, a.ambient = 1, 25, 100, 600, 0
+    a.previous = Action(level=3, fan=False)
+    b.temp, b.ambient = 25, 149
+    b.previous = Action(level=0, fan=False)
+    result = plan(h)
+    assert result["demand"] == 6 and result["load"] == 3
+    assert result["results"][1]["action"].level == 0
+
+
+def test_initial_switch_cost_matches_explicit_off():
+    h = template(2)
+    h.policy, h.budget = "fair", 3
+    h.rooms[0].light_w = 0
+    b = h.rooms[1]
+    b.temp, b.ambient = 25, 149
+    initial = plan(h)
+    b.previous = Action(level=0, fan=False)
+    assert initial == plan(h) and initial["load"] == 0
+
+
 def test_exact_floor_vs_exhaustive():
     h = template(2)
     h.policy = "fair"
