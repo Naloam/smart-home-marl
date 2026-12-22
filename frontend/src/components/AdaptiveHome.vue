@@ -556,7 +556,7 @@ const number = (e: Event) => Number((e.target as HTMLInputElement).value)
               >
               <span
                 class="reason"
-                :class="{ amber: plan.results[i].reason === '预算降档' }"
+                :class="{ amber: plan.results[i].demand > plan.results[i].watts }"
                 >{{ plan.results[i].reason }}</span
               >
               <span class="between power"
