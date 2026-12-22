@@ -5,6 +5,7 @@ from functools import lru_cache
 from math import ceil
 from pathlib import Path
 
+from algorithms.fairness import minimum_service, service
 from algorithms.temporal import scores
 from simulator.home import Action, Home
 from simulator.scenes import resolve
@@ -97,7 +98,9 @@ def explain(home, room, requested, action):
         notes.append("未安装可控设备")
     if requested != action:
         freed = room.watts(requested) - room.watts(action)
-        notes.append(f"全屋预算 {home.budget} W，按优先级和收益调低 {freed} W")
+        notes.append(f"全屋预算 {home.budget} W，综合调度后调低 {freed} W")
+    if home.policy == "fair":
+        notes.append(f"先保障最低满足率，再按优先级与历史缺口 {room.deficit:.2f} 分配")
     if home.policy == "temporal":
         old = room.previous or Action(level=0, fan=False)
         status = "开" if old.fan else "关"
@@ -109,25 +112,44 @@ class OverBudget(ValueError):
     pass
 
 
-def allocate(rooms, requests, budget, locked, values=None):
+def allocate(rooms, requests, budget, locked, values=None, *, fair=False, sleep=False):
     """每个功率点只保存当前最优前缀，固定负载不可降档。"""
     fixed = sum(r.watts(requests[r.id]) for r in rooms if r.id in locked)
     if fixed > budget:
         raise OverBudget(f"手动与实物负载共 {fixed} W，超过预算，请提高预算或解除接管")
-    if sum(r.watts(requests[r.id]) for r in rooms) <= budget:
+    if not fair and sum(r.watts(requests[r.id]) for r in rooms) <= budget:
         return requests
-    frontier = {0: (0.0, ())}
-    for r in sorted((r for r in rooms if r.id not in locked), key=lambda r: r.id):
-        want = requests[r.id]
-        options = [
-            (
-                r.watts(a),
-                values[r.id][a.level, a.fan] if values and r.id in values else utility(r, a),
-                a,
-            )
+    active = sorted((r for r in rooms if r.id not in locked), key=lambda r: r.id)
+    choices = {
+        r.id: [
+            a
             for a in candidates(r)
-            if a.level <= want.level and a.fan <= want.fan
+            if a.level <= requests[r.id].level and a.fan <= requests[r.id].fan
         ]
+        for r in active
+    }
+    ratings = {}
+    if fair:
+        for r in active:
+            ratings[r.id] = {}
+            for a in choices[r.id]:
+                score = service(r, a, sleep)
+                ratings[r.id][a.level, a.fan, r.watts(a)] = 1.0 if score is None else score
+    floor = minimum_service(ratings, budget - fixed)
+    frontier = {0: (0.0, ())}
+    for r in active:
+        old = r.previous or Action(level=0, fan=False)
+        options = []
+        for a in choices[r.id]:
+            watts = r.watts(a)
+            gain = values[r.id][a.level, a.fan] if values and r.id in values else utility(r, a)
+            if fair:
+                score = ratings[r.id][a.level, a.fan, watts]
+                if score < floor:
+                    continue
+                gain += 0.6 * r.deficit * score
+                gain -= 0.12 * ((old.level != a.level) + (old.fan != a.fan))
+            options.append((watts, gain, a))
         nxt = {}
         for used, (score, path) in frontier.items():
             for watts, gain, act in options:
@@ -162,7 +184,15 @@ def plan(home: Home, devices=None, *, table=None):
                 requests[r.id].level = 0
             continue
         locked.add(r.id)
-    actions = allocate(home.rooms, requests, home.budget, locked, values)
+    actions = allocate(
+        home.rooms,
+        requests,
+        home.budget,
+        locked,
+        values,
+        fair=home.policy == "fair",
+        sleep=home.scene == "睡眠",
+    )
     results = []
     for r in home.rooms:
         a, want = actions[r.id], requests[r.id]
@@ -173,6 +203,8 @@ def plan(home: Home, devices=None, *, table=None):
             if r.node
             else "手动锁定"
             if r.manual
+            else "协同降档"
+            if a != want and home.policy == "fair"
             else "预算降档"
             if a != want
             else "无人待机"
@@ -193,6 +225,7 @@ def plan(home: Home, devices=None, *, table=None):
                 threshold=r.threshold,
                 priority=r.priority,
                 reason=reason,
+                service=service(r, a, home.scene == "睡眠"),
                 explanation=explain(home, r, want, a),
                 requested=want,
                 action=a,

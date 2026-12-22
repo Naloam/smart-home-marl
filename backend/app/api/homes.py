@@ -1,8 +1,11 @@
 """V2 household previews are stateless. This router never publishes a command."""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 
 from algorithms.adaptive import OverBudget, plan
+from algorithms.fairness import feedback
+from algorithms.home_lab import compare
+from algorithms.shift import schedule
 from simulator.home import PROFILES, Action, Home, advance, example, template
 
 router = APIRouter(prefix="/api/v2")
@@ -51,8 +54,30 @@ def preview(home: Home, request: Request, step: bool = False):
             ],
         }
         # Feed back the action actually allocated, never the unconstrained request.
-        for room, row in zip(home.rooms, active["results"], strict=True):
-            room.previous = None if room.node else row["action"]
+        feedback(home, active, step)
         return dict(home=home, measured=measured, comparison=comparison, **active)
     except OverBudget as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/lab/compare")
+def compare_policies(
+    home: Home,
+    minutes: int = Query(30, ge=3, le=60),
+    extra: int = Query(5, ge=0, le=100),
+    stress: bool = False,
+):
+    try:
+        return compare(home, minutes, extra, stress)
+    except (ValueError, OverBudget) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get("/lab/shift")
+def plan_shift(
+    cap: int = Query(3000, ge=1000, le=6000),
+    deadline: int = Query(6, ge=2, le=26),
+    seed: int = Query(42, ge=0, le=9999),
+    valley: int = Query(30, ge=0, le=100),
+):
+    return schedule(cap, deadline, seed, valley)
